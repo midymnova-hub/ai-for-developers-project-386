@@ -5,10 +5,12 @@ import App from './App'
 import type { Booking, BookingCreate, MeetingType, Slot } from './sdk'
 
 type SlotsFixture = Slot[] | { status: number; message: string }
+type BookingsFixture = Booking[] | { status: number; message: string }
 
 function installFetchMock(
   initial: MeetingType[] = [],
   slotsByType: Record<string, SlotsFixture> = {},
+  bookingsFixture: BookingsFixture = [],
 ) {
   const meetingTypes = [...initial]
   let nextId = meetingTypes.length + 1
@@ -24,7 +26,10 @@ function installFetchMock(
       slotErrors.set(id, fixture)
     }
   }
-  const bookings: Booking[] = []
+  const bookings: Booking[] = Array.isArray(bookingsFixture)
+    ? bookingsFixture.map((booking) => ({ ...booking }))
+    : []
+  const bookingsError = Array.isArray(bookingsFixture) ? null : bookingsFixture
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init)
@@ -45,6 +50,19 @@ function installFetchMock(
         return Response.json({ message: 'meeting type not found' }, { status: 404 })
       }
       return Response.json(slots.get(id) ?? [])
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/bookings') {
+      if (bookingsError !== null) {
+        return Response.json(
+          { message: bookingsError.message },
+          { status: bookingsError.status },
+        )
+      }
+      const upcoming = [...bookings].sort(
+        (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime(),
+      )
+      return Response.json(upcoming)
     }
 
     if (request.method === 'POST' && url.pathname === '/api/bookings') {
@@ -217,6 +235,118 @@ describe('App', () => {
     expect(screen.getByLabelText('Описание')).toHaveValue('Описание останется')
     expect(screen.getByLabelText('Длительность, минут')).toHaveValue(30)
     expect(meetingTypes).toHaveLength(0)
+  })
+})
+
+describe('Owner upcoming bookings', () => {
+  const bookingA: Booking = {
+    id: 'bk-1',
+    meetingTypeId: 'mt-1',
+    meetingTypeName: 'Звонок с клиентом',
+    // 10:00–10:30 in Europe/Moscow (UTC+3).
+    start: '2026-01-15T07:00:00Z',
+    end: '2026-01-15T07:30:00Z',
+    guestName: 'Анна',
+    guestContact: 'anna@example.com',
+  }
+  const bookingB: Booking = {
+    id: 'bk-2',
+    meetingTypeId: 'mt-2',
+    meetingTypeName: 'Знакомство',
+    // 09:00–10:00 in Europe/Moscow (UTC+3).
+    start: '2026-01-16T06:00:00Z',
+    end: '2026-01-16T07:00:00Z',
+    guestName: 'Борис',
+    guestContact: '+7 999 123-45-67',
+  }
+
+  it('shows upcoming bookings with type, Moscow date and time, and guest details', async () => {
+    installFetchMock([], {}, [bookingB, bookingA])
+
+    render(<App />)
+
+    const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+
+    expect(within(items[0]).getByText('Звонок с клиентом')).toBeInTheDocument()
+    expect(within(items[0]).getByText(/15 января 2026/)).toBeInTheDocument()
+    expect(within(items[0]).getByText(/10:00–10:30/)).toBeInTheDocument()
+    expect(within(items[0]).getByText('Анна')).toBeInTheDocument()
+    expect(within(items[0]).getByText('anna@example.com')).toBeInTheDocument()
+
+    expect(within(items[1]).getByText('Знакомство')).toBeInTheDocument()
+    expect(within(items[1]).getByText(/16 января 2026/)).toBeInTheDocument()
+    expect(within(items[1]).getByText(/09:00–10:00/)).toBeInTheDocument()
+    expect(within(items[1]).getByText('Борис')).toBeInTheDocument()
+    expect(within(items[1]).getByText('+7 999 123-45-67')).toBeInTheDocument()
+  })
+
+  it('shows an empty state when there are no upcoming bookings', async () => {
+    installFetchMock([], {}, [])
+
+    render(<App />)
+
+    expect(await screen.findByText('Пока нет предстоящих встреч')).toBeInTheDocument()
+  })
+
+  it('shows an API error when upcoming bookings cannot be loaded', async () => {
+    installFetchMock([], {}, { status: 500, message: 'internal server error' })
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('internal server error')
+  })
+
+  it('refreshes upcoming bookings when the owner clicks the refresh button', async () => {
+    const user = userEvent.setup()
+    const mock = installFetchMock([], {}, [bookingA])
+
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    expect(within(list).getByText('Анна')).toBeInTheDocument()
+    expect(within(list).queryByText('Борис')).not.toBeInTheDocument()
+
+    mock.bookings.push(bookingB)
+    await user.click(screen.getByRole('button', { name: 'Обновить' }))
+
+    const refreshed = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    expect(await within(refreshed).findByText('Борис')).toBeInTheDocument()
+    expect(within(refreshed).getByText('Анна')).toBeInTheDocument()
+  })
+
+  it('shows a new guest booking in the owner list after returning from the guest tab', async () => {
+    const user = userEvent.setup()
+    const meetingType: MeetingType = {
+      id: 'mt-1',
+      title: 'Звонок с клиентом',
+      description: 'Обсуждение проекта',
+      durationMinutes: 30,
+    }
+    installFetchMock([meetingType], {
+      'mt-1': [{ start: '2026-01-15T07:00:00Z', end: '2026-01-15T07:30:00Z' }],
+    })
+
+    render(<App />)
+    expect(await screen.findByText('Пока нет предстоящих встреч')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
+    await user.click(await screen.findByRole('button', { name: '10:00–10:30' }))
+    await user.type(screen.getByLabelText('Ваше имя'), 'Анна')
+    await user.type(screen.getByLabelText('Контакт для связи'), 'anna@example.com')
+    await user.click(screen.getByRole('button', { name: 'Записаться' }))
+    await screen.findByRole('status')
+
+    await user.click(screen.getByRole('button', { name: 'Владелец' }))
+
+    const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    const item = within(list).getByRole('listitem')
+    expect(within(item).getByText('Звонок с клиентом')).toBeInTheDocument()
+    expect(within(item).getByText(/10:00–10:30/)).toBeInTheDocument()
+    expect(within(item).getByText('Анна')).toBeInTheDocument()
+    expect(within(item).getByText('anna@example.com')).toBeInTheDocument()
   })
 })
 

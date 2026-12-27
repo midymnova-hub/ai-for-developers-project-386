@@ -30,8 +30,23 @@ export type SlotDay = {
   slots: Slot[]
 }
 
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: MOSCOW_TIMEZONE,
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+
 export function formatMoscowTime(iso: string): string {
   return timeFormatter.format(new Date(iso))
+}
+
+export function formatMoscowDate(iso: string): string {
+  return dateFormatter.format(new Date(iso))
+}
+
+export function formatMoscowDateTimeRange(startIso: string, endIso: string): string {
+  return `${formatMoscowDate(startIso)}, ${formatMoscowTime(startIso)}–${formatMoscowTime(endIso)} (МСК)`
 }
 
 export function groupSlotsByDay(slots: Slot[]): SlotDay[] {

@@ -1,7 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import './api'
 import { apiErrorMessage } from './errors'
-import { createMeetingType, listMeetingTypes, type MeetingType } from './sdk'
+import {
+  createMeetingType,
+  listBookings,
+  listMeetingTypes,
+  type Booking,
+  type MeetingType,
+} from './sdk'
+import { formatMoscowDateTimeRange } from './slots'
 
 type FormState = {
   title: string
@@ -22,6 +29,10 @@ function OwnerScreen() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [bookings, setBookings] = useState<Booking[]>([])
+  const [bookingsLoading, setBookingsLoading] = useState(true)
+  const [bookingsError, setBookingsError] = useState<string | null>(null)
+  const [bookingsVersion, setBookingsVersion] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -46,6 +57,36 @@ function OwnerScreen() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function load() {
+      setBookingsLoading(true)
+      setBookingsError(null)
+
+      const { data, error } = await listBookings()
+      if (cancelled) {
+        return
+      }
+      if (error !== undefined || data === undefined) {
+        setBookingsError(
+          apiErrorMessage(
+            error,
+            'Не удалось загрузить предстоящие встречи. Попробуйте обновить список.',
+          ),
+        )
+      } else {
+        setBookings(data)
+      }
+      setBookingsLoading(false)
+    }
+
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [bookingsVersion])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -136,6 +177,44 @@ function OwnerScreen() {
                 <h3>{meetingType.title}</h3>
                 {meetingType.description !== '' && <p>{meetingType.description}</p>}
                 <p className="meeting-type-duration">{meetingType.durationMinutes} минут</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="upcoming-bookings-heading">
+        <div className="panel-header">
+          <h2 id="upcoming-bookings-heading">Предстоящие встречи</h2>
+          <button
+            type="button"
+            className="refresh-button"
+            disabled={bookingsLoading}
+            onClick={() => setBookingsVersion((version) => version + 1)}
+          >
+            Обновить
+          </button>
+        </div>
+        {bookingsLoading ? (
+          <p>Загрузка…</p>
+        ) : bookingsError !== null ? (
+          <p className="error" role="alert">
+            {bookingsError}
+          </p>
+        ) : bookings.length === 0 ? (
+          <p>Пока нет предстоящих встреч</p>
+        ) : (
+          <ul className="bookings" aria-label="Список предстоящих встреч">
+            {bookings.map((booking) => (
+              <li key={booking.id} className="booking-card">
+                <h3>{booking.meetingTypeName}</h3>
+                <p className="booking-time">
+                  <time dateTime={booking.start}>
+                    {formatMoscowDateTimeRange(booking.start, booking.end)}
+                  </time>
+                </p>
+                <p className="booking-guest">{booking.guestName}</p>
+                <p className="booking-contact">{booking.guestContact}</p>
               </li>
             ))}
           </ul>
