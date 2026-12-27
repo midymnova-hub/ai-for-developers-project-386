@@ -3,38 +3,12 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/midymnova-hub/ai-for-developers-project-386/backend/internal/booking"
 )
-
-func newTestRouter(t *testing.T) http.Handler {
-	t.Helper()
-	svc, err := booking.NewService(func() time.Time {
-		return time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
-	})
-	if err != nil {
-		t.Fatalf("new service: %v", err)
-	}
-	return NewRouter(svc)
-}
-
-func doRequest(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	var req *http.Request
-	if body == "" {
-		req = httptest.NewRequest(method, path, nil)
-	} else {
-		req = httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	return rec
-}
 
 func TestCreateMeetingTypeReturnsCreated(t *testing.T) {
 	handler := newTestRouter(t)
@@ -116,17 +90,18 @@ func TestListMeetingTypesIncludesCreatedType(t *testing.T) {
 
 func TestCreateMeetingTypeRejectsInvalidInput(t *testing.T) {
 	cases := []struct {
-		name string
-		body string
+		name        string
+		body        string
+		wantMessage string
 	}{
-		{name: "empty title", body: `{"title":"","description":"Описание","durationMinutes":30}`},
-		{name: "blank title", body: `{"title":"   ","durationMinutes":30}`},
-		{name: "zero duration", body: `{"title":"Звонок","durationMinutes":0}`},
-		{name: "negative duration", body: `{"title":"Звонок","durationMinutes":-15}`},
-		{name: "duration longer than workday", body: `{"title":"Звонок","durationMinutes":541}`},
-		{name: "malformed json", body: `{"title":`},
-		{name: "wrong duration type", body: `{"title":"Звонок","durationMinutes":"30"}`},
-		{name: "empty body", body: ``},
+		{name: "empty title", body: `{"title":"","description":"Описание","durationMinutes":30}`, wantMessage: "title is required"},
+		{name: "blank title", body: `{"title":"   ","durationMinutes":30}`, wantMessage: "title is required"},
+		{name: "zero duration", body: `{"title":"Звонок","durationMinutes":0}`, wantMessage: "duration must be between 1 and 540 minutes"},
+		{name: "negative duration", body: `{"title":"Звонок","durationMinutes":-15}`, wantMessage: "duration must be between 1 and 540 minutes"},
+		{name: "duration longer than workday", body: `{"title":"Звонок","durationMinutes":541}`, wantMessage: "duration must be between 1 and 540 minutes"},
+		{name: "malformed json", body: `{"title":`, wantMessage: "invalid request body"},
+		{name: "wrong duration type", body: `{"title":"Звонок","durationMinutes":"30"}`, wantMessage: "invalid request body"},
+		{name: "empty body", body: ``, wantMessage: "invalid request body"},
 	}
 
 	for _, tc := range cases {
@@ -134,23 +109,8 @@ func TestCreateMeetingTypeRejectsInvalidInput(t *testing.T) {
 			handler := newTestRouter(t)
 
 			rec := doRequest(t, handler, http.MethodPost, "/api/meeting-types", tc.body)
-
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body)
-			}
-			if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-				t.Fatalf("Content-Type = %q, want application/json", ct)
-			}
-			var got map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatalf("decode error response: %v; body = %s", err, rec.Body)
-			}
-			message, ok := got["message"].(string)
-			if !ok || strings.TrimSpace(message) == "" {
-				t.Fatalf("expected non-empty message, got %v", got)
-			}
-			if len(got) != 1 {
-				t.Fatalf("error response should contain only message, got %v", got)
+			if message := assertSingleMessageError(t, rec, http.StatusBadRequest); message != tc.wantMessage {
+				t.Fatalf("message = %q, want %q", message, tc.wantMessage)
 			}
 
 			list := doRequest(t, handler, http.MethodGet, "/api/meeting-types", "")
@@ -253,22 +213,8 @@ func TestListSlotsForUnknownMeetingTypeReturnsNotFound(t *testing.T) {
 
 	rec := doRequest(t, handler, http.MethodGet, "/api/meeting-types/missing/slots", "")
 
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode error response: %v; body = %s", err, rec.Body)
-	}
-	message, ok := got["message"].(string)
-	if !ok || strings.TrimSpace(message) == "" {
-		t.Fatalf("expected non-empty message, got %v", got)
-	}
-	if len(got) != 1 {
-		t.Fatalf("error response should contain only message, got %v", got)
+	if message := assertSingleMessageError(t, rec, http.StatusNotFound); message != "meeting type not found" {
+		t.Fatalf("message = %q, want %q", message, "meeting type not found")
 	}
 }
 
@@ -336,5 +282,42 @@ func TestHealthReturnsOK(t *testing.T) {
 	}
 	if got["status"] != "ok" {
 		t.Fatalf("health body = %v, want status ok", got)
+	}
+}
+
+func TestUnknownRoutesAndMethodsReturnJSONErrors(t *testing.T) {
+	cases := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+	}{
+		{name: "unknown api path", method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound},
+		{name: "unknown root path", method: http.MethodGet, path: "/unknown", wantStatus: http.StatusNotFound},
+		{name: "unknown nested path", method: http.MethodGet, path: "/api/meeting-types/mt-1", wantStatus: http.StatusNotFound},
+		{name: "delete meeting types", method: http.MethodDelete, path: "/api/meeting-types", wantStatus: http.StatusMethodNotAllowed},
+		{name: "put meeting types", method: http.MethodPut, path: "/api/meeting-types", wantStatus: http.StatusMethodNotAllowed},
+		{name: "post health", method: http.MethodPost, path: "/health", wantStatus: http.StatusMethodNotAllowed},
+		{name: "delete slots", method: http.MethodDelete, path: "/api/meeting-types/mt-1/slots", wantStatus: http.StatusMethodNotAllowed},
+		{name: "put bookings", method: http.MethodPut, path: "/api/bookings", wantStatus: http.StatusMethodNotAllowed},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := newTestRouter(t)
+
+			rec := doRequest(t, handler, tc.method, tc.path, "")
+
+			message := assertSingleMessageError(t, rec, tc.wantStatus)
+			if tc.wantStatus == http.StatusMethodNotAllowed && rec.Header().Get("Allow") == "" {
+				t.Fatalf("Allow header missing on 405 response")
+			}
+			if tc.wantStatus == http.StatusMethodNotAllowed && message != "method not allowed" {
+				t.Fatalf("message = %q, want %q", message, "method not allowed")
+			}
+			if tc.wantStatus == http.StatusNotFound && message != "not found" {
+				t.Fatalf("message = %q, want %q", message, "not found")
+			}
+		})
 	}
 }

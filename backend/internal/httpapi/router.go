@@ -11,6 +11,10 @@ import (
 	"github.com/midymnova-hub/ai-for-developers-project-386/backend/internal/booking"
 )
 
+type healthResponse struct {
+	Status string `json:"status"`
+}
+
 type meetingTypeResponse struct {
 	ID              string `json:"id"`
 	Title           string `json:"title"`
@@ -59,11 +63,11 @@ func NewRouter(svc *booking.Service) http.Handler {
 	mux.HandleFunc("GET /api/meeting-types/{id}/slots", handleListSlots(svc))
 	mux.HandleFunc("GET /api/bookings", handleListBookings(svc))
 	mux.HandleFunc("POST /api/bookings", handleCreateBooking(svc))
-	return mux
+	return withJSONFallbackErrors(mux)
 }
 
 func handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, healthResponse{Status: "ok"})
 }
 
 func handleListMeetingTypes(svc *booking.Service) http.HandlerFunc {
@@ -87,11 +91,7 @@ func handleCreateMeetingType(svc *booking.Service) http.HandlerFunc {
 
 		mt, err := svc.CreateMeetingType(req.Title, req.Description, req.DurationMinutes)
 		if err != nil {
-			if errors.Is(err, booking.ErrInvalidInput) {
-				writeError(w, http.StatusBadRequest, validationMessage(err))
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			writeDomainError(w, err)
 			return
 		}
 
@@ -103,19 +103,15 @@ func handleListSlots(svc *booking.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		slots, err := svc.AvailableSlots(r.PathValue("id"))
 		if err != nil {
-			if errors.Is(err, booking.ErrNotFound) {
-				writeError(w, http.StatusNotFound, "meeting type not found")
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			writeDomainError(w, err)
 			return
 		}
 
 		out := make([]slotResponse, 0, len(slots))
 		for _, slot := range slots {
 			out = append(out, slotResponse{
-				Start: slot.Start.UTC().Format(time.RFC3339),
-				End:   slot.End.UTC().Format(time.RFC3339),
+				Start: formatTimestamp(slot.Start),
+				End:   formatTimestamp(slot.End),
 			})
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -148,16 +144,7 @@ func handleCreateBooking(svc *booking.Service) http.HandlerFunc {
 
 		b, err := svc.Book(req.MeetingTypeID, start, req.GuestName, req.GuestContact)
 		if err != nil {
-			switch {
-			case errors.Is(err, booking.ErrInvalidInput):
-				writeError(w, http.StatusBadRequest, validationMessage(err))
-			case errors.Is(err, booking.ErrNotFound):
-				writeError(w, http.StatusNotFound, "meeting type not found")
-			case errors.Is(err, booking.ErrSlotUnavailable):
-				writeError(w, http.StatusConflict, "slot is unavailable")
-			default:
-				writeError(w, http.StatusInternalServerError, "internal server error")
-			}
+			writeDomainError(w, err)
 			return
 		}
 
@@ -179,15 +166,36 @@ func toBookingResponse(b booking.Booking) bookingResponse {
 		ID:              b.ID,
 		MeetingTypeID:   b.MeetingTypeID,
 		MeetingTypeName: b.MeetingTypeName,
-		Start:           b.Start.UTC().Format(time.RFC3339),
-		End:             b.End.UTC().Format(time.RFC3339),
+		Start:           formatTimestamp(b.Start),
+		End:             formatTimestamp(b.End),
 		GuestName:       b.GuestName,
 		GuestContact:    b.GuestContact,
 	}
 }
 
-func validationMessage(err error) string {
-	return strings.TrimPrefix(err.Error(), booking.ErrInvalidInput.Error()+": ")
+func formatTimestamp(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+func writeDomainError(w http.ResponseWriter, err error) {
+	status, message := domainErrorStatusMessage(err)
+	writeError(w, status, message)
+}
+
+func domainErrorStatusMessage(err error) (int, string) {
+	var validationErr *booking.ValidationError
+	switch {
+	case errors.As(err, &validationErr):
+		return http.StatusBadRequest, validationErr.Message
+	case errors.Is(err, booking.ErrInvalidInput):
+		return http.StatusBadRequest, "invalid input"
+	case errors.Is(err, booking.ErrNotFound):
+		return http.StatusNotFound, "meeting type not found"
+	case errors.Is(err, booking.ErrSlotUnavailable):
+		return http.StatusConflict, "slot is unavailable"
+	default:
+		return http.StatusInternalServerError, "internal server error"
+	}
 }
 
 func decodeJSON(r *http.Request, dst any) error {
@@ -209,4 +217,43 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// withJSONFallbackErrors converts the standard ServeMux plain-text 404/405
+// responses into the API's {message} JSON error shape.
+func withJSONFallbackErrors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(&jsonFallbackWriter{ResponseWriter: w}, r)
+	})
+}
+
+type jsonFallbackWriter struct {
+	http.ResponseWriter
+	replaced bool
+}
+
+func (w *jsonFallbackWriter) WriteHeader(status int) {
+	isFallbackStatus := status == http.StatusNotFound || status == http.StatusMethodNotAllowed
+	hasJSONContentType := strings.HasPrefix(w.Header().Get("Content-Type"), "application/json")
+	if !isFallbackStatus || hasJSONContentType {
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
+
+	message := "not found"
+	if status == http.StatusMethodNotAllowed {
+		message = "method not allowed"
+	}
+	w.Header().Del("Content-Length")
+	w.Header().Set("Content-Type", "application/json")
+	w.ResponseWriter.WriteHeader(status)
+	_ = json.NewEncoder(w.ResponseWriter).Encode(apiError{Message: message})
+	w.replaced = true
+}
+
+func (w *jsonFallbackWriter) Write(p []byte) (int, error) {
+	if w.replaced {
+		return len(p), nil
+	}
+	return w.ResponseWriter.Write(p)
 }

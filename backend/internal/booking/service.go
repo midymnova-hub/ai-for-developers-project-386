@@ -24,6 +24,23 @@ var (
 	ErrSlotUnavailable = errors.New("slot unavailable")
 )
 
+// ValidationError describes invalid user input while still matching ErrInvalidInput.
+type ValidationError struct {
+	Message string
+}
+
+func (e *ValidationError) Error() string {
+	return ErrInvalidInput.Error() + ": " + e.Message
+}
+
+func (e *ValidationError) Unwrap() error {
+	return ErrInvalidInput
+}
+
+func newValidationError(message string) error {
+	return &ValidationError{Message: message}
+}
+
 type MeetingType struct {
 	ID              string
 	Title           string
@@ -71,11 +88,11 @@ func NewService(now func() time.Time) (*Service, error) {
 func (s *Service) CreateMeetingType(title, description string, durationMinutes int) (MeetingType, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return MeetingType{}, fmt.Errorf("%w: title is required", ErrInvalidInput)
+		return MeetingType{}, newValidationError("title is required")
 	}
 	maxMinutes := (WorkdayEndHour - WorkdayStartHour) * 60
 	if durationMinutes <= 0 || durationMinutes > maxMinutes {
-		return MeetingType{}, fmt.Errorf("%w: duration must be between 1 and %d minutes", ErrInvalidInput, maxMinutes)
+		return MeetingType{}, newValidationError(fmt.Sprintf("duration must be between 1 and %d minutes", maxMinutes))
 	}
 
 	s.mu.Lock()
@@ -118,7 +135,7 @@ func (s *Service) Book(meetingTypeID string, start time.Time, guestName, guestCo
 	guestName = strings.TrimSpace(guestName)
 	guestContact = strings.TrimSpace(guestContact)
 	if guestName == "" || guestContact == "" {
-		return Booking{}, fmt.Errorf("%w: guest name and contact are required", ErrInvalidInput)
+		return Booking{}, newValidationError("guest name and contact are required")
 	}
 
 	s.mu.Lock()

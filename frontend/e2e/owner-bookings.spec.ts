@@ -1,30 +1,27 @@
 import { expect, test } from '@playwright/test'
-
-const backendUrl = 'http://127.0.0.1:18080'
+import {
+  backendUrl,
+  createMeetingTypeAsOwner,
+  openGuestMeetingType,
+  openOwnerBookings,
+  uniqueSuffix,
+} from './helpers'
 
 test('owner creates a meeting type, guest books a slot, and owner sees the upcoming booking', async ({
   page,
   request,
 }) => {
-  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const suffix = uniqueSuffix()
   const title = `Встреча с владельцем ${suffix}`
   const guestName = `Анна ${suffix}`
   const guestContact = `anna-${suffix}@example.com`
 
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Типы встреч' })).toBeVisible()
-  await page.getByLabel('Название').fill(title)
-  await page.getByLabel('Описание').fill('Проверка списка предстоящих встреч')
-  await page.getByLabel('Длительность, минут').fill('30')
-  await page.getByRole('button', { name: 'Создать тип встречи' }).click()
-  await expect(
-    page.getByRole('list', { name: 'Список типов встреч' }).getByText(title),
-  ).toBeVisible()
-
-  await page.getByRole('button', { name: 'Гость' }).click()
-  await expect(page.getByRole('heading', { name: 'Выберите тип встречи' })).toBeVisible()
-  await page.getByRole('button', { name: title }).click()
-  await expect(page.getByRole('heading', { name: 'Свободное время' })).toBeVisible()
+  await createMeetingTypeAsOwner(page, {
+    title,
+    description: 'Проверка списка предстоящих встреч',
+    durationMinutes: 30,
+  })
+  await openGuestMeetingType(page, title)
 
   const slots = page.locator('.slot-option')
   await expect(slots.first()).toBeVisible()
@@ -41,8 +38,7 @@ test('owner creates a meeting type, guest books a slot, and owner sees the upcom
   await page.getByRole('button', { name: 'Записаться' }).click()
   await expect(page.getByRole('status')).toContainText('Вы записаны на звонок')
 
-  await page.getByRole('button', { name: 'Владелец' }).click()
-  await expect(page.getByRole('heading', { name: 'Предстоящие встречи' })).toBeVisible()
+  await openOwnerBookings(page)
 
   const bookingsList = page.getByRole('list', { name: 'Список предстоящих встреч' })
   const bookingItem = bookingsList.locator('.booking-card').filter({ hasText: guestContact })
