@@ -21,8 +21,8 @@ run = [
 ]
 
 [tasks.check]
-description = "Run hk checks on all files"
-run = "hk check --all"
+description = "Run all checks: format, lint, tests and E2E"
+run = ["hk check --all", "mise run test-e2e"]
 
 [tasks.fix]
 description = "Apply hk fixes on all files"
