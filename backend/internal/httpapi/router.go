@@ -29,6 +29,23 @@ type slotResponse struct {
 	End   string `json:"end"`
 }
 
+type createBookingRequest struct {
+	MeetingTypeID string `json:"meetingTypeId"`
+	Start         string `json:"start"`
+	GuestName     string `json:"guestName"`
+	GuestContact  string `json:"guestContact"`
+}
+
+type bookingResponse struct {
+	ID              string `json:"id"`
+	MeetingTypeID   string `json:"meetingTypeId"`
+	MeetingTypeName string `json:"meetingTypeName"`
+	Start           string `json:"start"`
+	End             string `json:"end"`
+	GuestName       string `json:"guestName"`
+	GuestContact    string `json:"guestContact"`
+}
+
 type apiError struct {
 	Message string `json:"message"`
 }
@@ -40,6 +57,7 @@ func NewRouter(svc *booking.Service) http.Handler {
 	mux.HandleFunc("GET /api/meeting-types", handleListMeetingTypes(svc))
 	mux.HandleFunc("POST /api/meeting-types", handleCreateMeetingType(svc))
 	mux.HandleFunc("GET /api/meeting-types/{id}/slots", handleListSlots(svc))
+	mux.HandleFunc("POST /api/bookings", handleCreateBooking(svc))
 	return mux
 }
 
@@ -103,12 +121,56 @@ func handleListSlots(svc *booking.Service) http.HandlerFunc {
 	}
 }
 
+func handleCreateBooking(svc *booking.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req createBookingRequest
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		start, err := time.Parse(time.RFC3339, req.Start)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid start time")
+			return
+		}
+
+		b, err := svc.Book(req.MeetingTypeID, start, req.GuestName, req.GuestContact)
+		if err != nil {
+			switch {
+			case errors.Is(err, booking.ErrInvalidInput):
+				writeError(w, http.StatusBadRequest, validationMessage(err))
+			case errors.Is(err, booking.ErrNotFound):
+				writeError(w, http.StatusNotFound, "meeting type not found")
+			case errors.Is(err, booking.ErrSlotUnavailable):
+				writeError(w, http.StatusConflict, "slot is unavailable")
+			default:
+				writeError(w, http.StatusInternalServerError, "internal server error")
+			}
+			return
+		}
+
+		writeJSON(w, http.StatusCreated, toBookingResponse(b))
+	}
+}
+
 func toMeetingTypeResponse(mt booking.MeetingType) meetingTypeResponse {
 	return meetingTypeResponse{
 		ID:              mt.ID,
 		Title:           mt.Title,
 		Description:     mt.Description,
 		DurationMinutes: mt.DurationMinutes,
+	}
+}
+
+func toBookingResponse(b booking.Booking) bookingResponse {
+	return bookingResponse{
+		ID:              b.ID,
+		MeetingTypeID:   b.MeetingTypeID,
+		MeetingTypeName: b.MeetingTypeName,
+		Start:           b.Start.UTC().Format(time.RFC3339),
+		End:             b.End.UTC().Format(time.RFC3339),
+		GuestName:       b.GuestName,
+		GuestContact:    b.GuestContact,
 	}
 }
 
