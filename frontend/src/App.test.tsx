@@ -2,9 +2,14 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { MeetingType } from './sdk'
+import type { MeetingType, Slot } from './sdk'
 
-function installFetchMock(initial: MeetingType[] = []) {
+type SlotsFixture = Slot[] | { status: number; message: string }
+
+function installFetchMock(
+  initial: MeetingType[] = [],
+  slotsByType: Record<string, SlotsFixture> = {},
+) {
   const meetingTypes = [...initial]
   let nextId = meetingTypes.length + 1
 
@@ -14,6 +19,19 @@ function installFetchMock(initial: MeetingType[] = []) {
 
     if (request.method === 'GET' && url.pathname === '/api/meeting-types') {
       return Response.json(meetingTypes)
+    }
+
+    const slotsMatch = url.pathname.match(/^\/api\/meeting-types\/([^/]+)\/slots$/)
+    if (request.method === 'GET' && slotsMatch !== null) {
+      const id = decodeURIComponent(slotsMatch[1])
+      const fixture = slotsByType[id]
+      if (fixture !== undefined && !Array.isArray(fixture)) {
+        return Response.json({ message: fixture.message }, { status: fixture.status })
+      }
+      if (!meetingTypes.some((meetingType) => meetingType.id === id)) {
+        return Response.json({ message: 'meeting type not found' }, { status: 404 })
+      }
+      return Response.json(fixture ?? [])
     }
 
     if (request.method === 'POST' && url.pathname === '/api/meeting-types') {
@@ -148,5 +166,88 @@ describe('App', () => {
     expect(screen.getByLabelText('Описание')).toHaveValue('Описание останется')
     expect(screen.getByLabelText('Длительность, минут')).toHaveValue(30)
     expect(meetingTypes).toHaveLength(0)
+  })
+})
+
+describe('Guest slot calendar', () => {
+  const meetingType: MeetingType = {
+    id: 'mt-1',
+    title: 'Звонок с клиентом',
+    description: 'Обсуждение проекта',
+    durationMinutes: 30,
+  }
+
+  it('shows available slots for the selected meeting type grouped by Moscow day', async () => {
+    const user = userEvent.setup()
+    const { fetchMock } = installFetchMock([meetingType], {
+      'mt-1': [
+        // 10:00–10:30 and 10:30–11:00 in Europe/Moscow (UTC+3).
+        { start: '2026-01-15T07:00:00Z', end: '2026-01-15T07:30:00Z' },
+        { start: '2026-01-15T07:30:00Z', end: '2026-01-15T08:00:00Z' },
+        // 09:00–09:30 in Europe/Moscow.
+        { start: '2026-01-16T06:00:00Z', end: '2026-01-16T06:30:00Z' },
+      ],
+    })
+
+    render(<App />)
+    await screen.findByText('Звонок с клиентом')
+
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    expect(await screen.findByRole('heading', { name: 'Выберите тип встречи' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slots'))).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
+
+    expect(await screen.findByText('10:00–10:30')).toBeInTheDocument()
+    expect(screen.getByText('10:30–11:00')).toBeInTheDocument()
+    expect(screen.getByText('09:00–09:30')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /15 января/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /16 января/ })).toBeInTheDocument()
+    expect(screen.getByText(/Europe\/Moscow/)).toBeInTheDocument()
+  })
+
+  it('shows an empty state when the selected meeting type has no available slots', async () => {
+    const user = userEvent.setup()
+    installFetchMock([meetingType], { 'mt-1': [] })
+
+    render(<App />)
+    await screen.findByText('Звонок с клиентом')
+
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
+
+    expect(await screen.findByText('Нет свободных слотов')).toBeInTheDocument()
+  })
+
+  it('shows an API error when slots cannot be loaded', async () => {
+    const user = userEvent.setup()
+    installFetchMock([meetingType], {
+      'mt-1': { status: 404, message: 'meeting type not found' },
+    })
+
+    render(<App />)
+    await screen.findByText('Звонок с клиентом')
+
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('meeting type not found')
+  })
+
+  it('lets the guest switch back to the owner screen', async () => {
+    const user = userEvent.setup()
+    installFetchMock()
+
+    render(<App />)
+    await screen.findByText('Пока нет типов встреч')
+
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    expect(await screen.findByRole('heading', { name: 'Выберите тип встречи' })).toBeInTheDocument()
+    expect(screen.getByText('Пока нет типов встреч')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Владелец' }))
+    expect(screen.getByRole('heading', { name: 'Типы встреч' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Название')).toBeInTheDocument()
   })
 })
