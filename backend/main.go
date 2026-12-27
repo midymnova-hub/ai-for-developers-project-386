@@ -1,10 +1,12 @@
 package main
 
 import (
-	"encoding/json"
 	"log"
 	"net/http"
 	"os"
+
+	"github.com/midymnova-hub/ai-for-developers-project-386/backend/internal/booking"
+	"github.com/midymnova-hub/ai-for-developers-project-386/backend/internal/httpapi"
 )
 
 func main() {
@@ -13,15 +15,14 @@ func main() {
 		port = "8080"
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-	})
+	svc, err := booking.NewService(nil)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	addr := ":" + port
 	log.Printf("listening on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	if err := http.ListenAndServe(addr, httpapi.NewRouter(svc)); err != nil {
 		log.Fatal(err)
 	}
 }
