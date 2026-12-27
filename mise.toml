@@ -1,0 +1,35 @@
+[tools]
+go = "1.27.5"
+node = "26.13.0"
+pnpm = "12.30.1"
+
+[tasks.setup]
+description = "Install all project dependencies"
+run = [
+  "cd backend && go mod download",
+  "cd frontend && pnpm install --frozen-lockfile",
+  "cd contract && pnpm install --frozen-lockfile",
+]
+
+[tasks.test-backend]
+description = "Run backend vet and tests with race detector"
+run = "cd backend && go vet ./... && go test -race ./..."
+
+[tasks.test-frontend]
+description = "Run frontend tests, lint and build"
+run = "cd frontend && pnpm test && pnpm run lint && pnpm run build"
+
+[tasks.test-contract]
+description = "Regenerate contract artifacts and check for drift"
+run = [
+  "cd contract && pnpm run build && pnpm run sdk",
+  'test -z "$(git status --porcelain -- contract/tsp-output frontend/src/sdk)" || (git status --short -- contract/tsp-output frontend/src/sdk; echo "Contract artifacts are out of date; run mise run test-contract"; exit 1)',
+]
+
+[tasks.test-e2e]
+description = "Run Playwright end-to-end tests"
+run = "cd frontend && pnpm run test:e2e"
+
+[tasks.test]
+description = "Run all tests"
+depends = ["test-backend", "test-frontend", "test-contract"]
