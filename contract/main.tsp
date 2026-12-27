@@ -84,7 +84,9 @@ op listMeetingTypes(): MeetingType[];
 
 @route("/api/meeting-types")
 @post
-op createMeetingType(@body body: MeetingTypeCreate): MeetingTypeCreatedResponse | BadRequestResponse;
+op createMeetingType(@body body: MeetingTypeCreate):
+  | MeetingTypeCreatedResponse
+  | BadRequestResponse;
 
 @route("/api/meeting-types/{id}/slots")
 @get
@@ -92,7 +94,11 @@ op listSlots(@path id: string): Slot[] | NotFoundResponse;
 
 @route("/api/bookings")
 @post
-op createBooking(@body body: BookingCreate): BookingCreatedResponse | BadRequestResponse | NotFoundResponse | ConflictResponse;
+op createBooking(@body body: BookingCreate):
+  | BookingCreatedResponse
+  | BadRequestResponse
+  | NotFoundResponse
+  | ConflictResponse;
 
 @route("/api/bookings")
 @get
