@@ -3,8 +3,6 @@
 
 [![hexlet-check](https://github.com/midymnova-hub/ai-for-developers-project-386/actions/workflows/hexlet-check.yml/badge.svg)](https://github.com/midymnova-hub/ai-for-developers-project-386/actions)
 
-Разработайте совместно с ИИ сервис для бронирования календаря
-
 Учебный проект Хекслета: https://ru.hexlet.io/programs/ai-for-developers
 Как это должно работать: https://files.hexlet.app/a/2ipc5m
 
