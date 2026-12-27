@@ -28,3 +28,17 @@
 - Коммиты — Conventional Commits, проверяется `commitlint` (`commitlint.config.mjs`). Формат: `<type>(<scope>): <subject>`; type: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; scope: `backend`, `frontend`, `contract`, `ci`, `hooks`, `deps`, `docs`, `mise`; subject на английском, повелительное наклонение, строчная первая буква, без точки, до 72 символов; тело через пустую строку, строки до 100; ломающие изменения `!:` или `BREAKING CHANGE:`.
 - В этой машине у git CLI нет credentials: пушить в `github.com/midymnova-hub/ai-for-developers-project-386` через GitHub MCP (`tools.github.*`), предварительно согласовав текст коммита. `git fetch`/`git reset --hard origin/main` работают для синхронизации локального клона.
 - `.mise/` — локальное состояние mise, в `.gitignore`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues of `midymnova-hub/ai-for-developers-project-386`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout: `GLOSSARY.md` and `docs/adr/` at repo root. See `docs/agents/domain.md`.
