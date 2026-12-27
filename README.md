@@ -47,7 +47,7 @@
 
 
 ## Стек
-- **Backend:** 
+- **Backend:** goLang
 - **Хранение данных:** в памяти процесса.
 - **Frontend:** TypeScript + React + Vite.
 - **UI: shadcn/ui
