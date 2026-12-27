@@ -132,9 +132,11 @@
 
 - Критерий приёмки — зелёный `mise run check` локально и зелёный CI.
 - Состав проверок: `hk check --all` (go-fmt, go-vet, oxlint, tsp-format, jactionlint, `mise run test` = backend → contract → frontend), `mise run test-e2e`, commitlint (Conventional Commits). Порядок backend → contract → frontend последовательный: генерация SDK конфликтует с линтом и сборкой frontend.
-- CI (GitHub Actions): jobs `backend`, `frontend`, `contract`, `e2e` на `push` в `main` и `pull_request`; `permissions: contents: read`; timeout 15 минут.
+- CI (GitHub Actions): workflow `CI` — jobs `backend`, `frontend`, `contract`, `e2e` на `push` в `main` и `pull_request`; `permissions: contents: read`; timeout 15 минут. Второй workflow — `Release Please` на `push` в `main`: job с `permissions: contents: write` и `pull-requests: write`, остальные workflow остаются read-only. Релизный PR, созданный через `GITHUB_TOKEN`, не запускает `pull_request`-workflow (ограничение GitHub), поэтому его проверки не стартуют.
 - Матрица тестов:
   - backend — unit-тесты `booking.Service` с инжектируемыми часами + `go test -race` (`backend/internal/booking/service_test.go`), поведенческие HTTP-тесты `httptest` на статусы, валидацию, слоты, пересечения и конкурентную запись (`backend/internal/httpapi/*_test.go`);
   - contract — drift-проверка сгенерированных OpenAPI/SDK (`mise run test-contract`, `contract/tsp-output`, `frontend/src/sdk`);
   - frontend — Vitest + Testing Library с моком HTTP (`frontend/src/test/mockApi.ts`) и фиксированными часами (`frontend/src/test/clock.ts`), тесты `frontend/src/App.test.tsx`; oxlint; `tsc -b && vite build`;
   - E2E — Playwright Chromium на полном стеке (backend :18080, Vite :5173): `frontend/e2e/smoke.spec.ts`, `meeting-types.spec.ts`, `guest-slots.spec.ts`, `guest-booking.spec.ts`, `owner-bookings.spec.ts`.
+- Проверка чувствительности теста: временно нарушить одно правило бронирования (например, снять запрет пересечений) и убедиться, что падают профильные тесты — `TestBookAndOverlapRules` (домен, `backend/internal/booking/service_test.go`) и `TestCreateBookingRejectsOverlapWithAnotherMeetingType` (HTTP API, `backend/internal/httpapi/bookings_test.go`), — затем откатить нарушение и подтвердить зелёный прогон.
+- После первой функции настраивается release-please. Контракт: `release-type: simple`; корневой пакет `.` с компонентом `release`; `include-component-in-tag: false` (теги вида `vX.Y.Z`); манифест `.release-please-manifest.json` стартует с `0.0.0`. Conventional Commits определяют следующую версию, CHANGELOG, релизный PR и тег.

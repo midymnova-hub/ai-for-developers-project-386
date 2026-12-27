@@ -25,7 +25,8 @@
 
 ## Git и коммиты
 
-- Коммиты — Conventional Commits, проверяется `commitlint` (`commitlint.config.mjs`). Формат: `<type>(<scope>): <subject>`; type: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; scope: `backend`, `frontend`, `contract`, `ci`, `hooks`, `deps`, `docs`, `mise`; subject на английском, повелительное наклонение, строчная первая буква, без точки, до 72 символов; тело через пустую строку, строки до 100; ломающие изменения `!:` или `BREAKING CHANGE:`.
+- Коммиты — Conventional Commits, проверяется `commitlint` (`commitlint.config.mjs`). Формат: `<type>(<scope>): <subject>`; type: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; scope: `backend`, `frontend`, `contract`, `ci`, `release`, `hooks`, `deps`, `docs`, `mise`; subject на английском, повелительное наклонение, строчная первая буква, без точки, до 72 символов; тело через пустую строку, строки до 100; ломающие изменения `!:` или `BREAKING CHANGE:`.
+- Релизы — через release-please (`release-please-config.json`, `.release-please-manifest.json`): корневой пакет `.` (component `release`), bootstrap-манифест `0.0.0`, тег `vX.Y.Z` за счёт `include-component-in-tag: false`; Conventional Commits дают версию, CHANGELOG и релизный PR. Workflow `Release Please` запускается на `push` в `main`, у job права `contents: write` и `pull-requests: write`, остальные workflow — read-only. Релизный PR, созданный через `GITHUB_TOKEN`, не запускает `pull_request`-workflow (ограничение GitHub).
 - В этой машине у git CLI нет credentials: пушить в `github.com/midymnova-hub/ai-for-developers-project-386` через GitHub MCP (`tools.github.*`), предварительно согласовав текст коммита. `git fetch`/`git reset --hard origin/main` работают для синхронизации локального клона.
 - `.mise/` — локальное состояние mise, в `.gitignore`.
 
