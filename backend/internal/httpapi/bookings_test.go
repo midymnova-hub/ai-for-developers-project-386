@@ -187,6 +187,34 @@ func TestCreateBookingRejectsOverlapWithAnotherMeetingType(t *testing.T) {
 	assertSingleMessageError(t, overlapAfter, http.StatusConflict)
 }
 
+func TestCreateBookingRejectsPartialOverlapWithDifferentDurations(t *testing.T) {
+	handler := newTestRouter(t)
+	hour := createMeetingTypeViaHTTP(t, handler, `{"title":"60 минут","durationMinutes":60}`)
+	half := createMeetingTypeViaHTTP(t, handler, `{"title":"30 минут","durationMinutes":30}`)
+
+	// Book a 60-minute meeting at 10:00–11:00.
+	booked := doRequest(t, handler, http.MethodPost, "/api/bookings",
+		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T10:00:00Z","guestName":"Анна","guestContact":"anna@example.com"}`)
+	if booked.Code != http.StatusCreated {
+		t.Fatalf("booking status = %d, want %d; body = %s", booked.Code, http.StatusCreated, booked.Body)
+	}
+
+	// A 30-minute meeting at 10:30–11:00 partially overlaps 10:00–11:00.
+	overlap := doRequest(t, handler, http.MethodPost, "/api/bookings",
+		`{"meetingTypeId":"`+half.ID+`","start":"2026-01-15T10:30:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
+	assertSingleMessageError(t, overlap, http.StatusConflict)
+
+	// The occupied interval is not offered as free slots for another meeting type.
+	starts := listSlotStarts(t, handler, half.ID)
+	for _, forbidden := range []string{"2026-01-15T10:00:00Z", "2026-01-15T10:30:00Z"} {
+		for _, start := range starts {
+			if start == forbidden {
+				t.Fatalf("overlapping slot %s is still available for the 30-minute type", start)
+			}
+		}
+	}
+}
+
 func TestCreateBookingAllowsAdjacentSlot(t *testing.T) {
 	handler := newTestRouter(t)
 	mt := createMeetingTypeViaHTTP(t, handler, `{"title":"30 минут","durationMinutes":30}`)

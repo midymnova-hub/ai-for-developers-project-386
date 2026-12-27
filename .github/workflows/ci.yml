@@ -12,19 +12,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  backend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-      - run: mise run test-backend
-
-  frontend:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -35,32 +23,6 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
       - run: cd frontend && pnpm install --frozen-lockfile
-      - run: mise run test-frontend
-
-  contract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
       - run: cd contract && pnpm install --frozen-lockfile
-      - run: mise run test-contract
-
-  e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: [backend, frontend]
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-      - run: cd frontend && pnpm install --frozen-lockfile
       - run: cd frontend && pnpm exec playwright install --with-deps chromium
-      - run: mise run test-e2e
+      - run: mise run check
