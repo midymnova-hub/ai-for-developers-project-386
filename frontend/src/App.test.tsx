@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { MeetingType, Slot } from './sdk'
+import type { Booking, BookingCreate, MeetingType, Slot } from './sdk'
 
 type SlotsFixture = Slot[] | { status: number; message: string }
 
@@ -12,6 +12,19 @@ function installFetchMock(
 ) {
   const meetingTypes = [...initial]
   let nextId = meetingTypes.length + 1
+  const slots = new Map<string, Slot[]>()
+  const slotErrors = new Map<string, { status: number; message: string }>()
+  for (const [id, fixture] of Object.entries(slotsByType)) {
+    if (Array.isArray(fixture)) {
+      slots.set(
+        id,
+        fixture.map((slot) => ({ ...slot })),
+      )
+    } else {
+      slotErrors.set(id, fixture)
+    }
+  }
+  const bookings: Booking[] = []
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init)
@@ -24,14 +37,52 @@ function installFetchMock(
     const slotsMatch = url.pathname.match(/^\/api\/meeting-types\/([^/]+)\/slots$/)
     if (request.method === 'GET' && slotsMatch !== null) {
       const id = decodeURIComponent(slotsMatch[1])
-      const fixture = slotsByType[id]
-      if (fixture !== undefined && !Array.isArray(fixture)) {
-        return Response.json({ message: fixture.message }, { status: fixture.status })
+      const slotError = slotErrors.get(id)
+      if (slotError !== undefined) {
+        return Response.json({ message: slotError.message }, { status: slotError.status })
       }
       if (!meetingTypes.some((meetingType) => meetingType.id === id)) {
         return Response.json({ message: 'meeting type not found' }, { status: 404 })
       }
-      return Response.json(fixture ?? [])
+      return Response.json(slots.get(id) ?? [])
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/bookings') {
+      const body = (await request.json()) as Partial<BookingCreate>
+      const guestName = (body.guestName ?? '').trim()
+      const guestContact = (body.guestContact ?? '').trim()
+      if (guestName === '' || guestContact === '') {
+        return Response.json({ message: 'guest name and contact are required' }, { status: 400 })
+      }
+      const meetingType = meetingTypes.find((item) => item.id === body.meetingTypeId)
+      if (meetingType === undefined) {
+        return Response.json({ message: 'meeting type not found' }, { status: 404 })
+      }
+      const typeSlots = slots.get(meetingType.id) ?? []
+      const slot = typeSlots.find((item) => item.start === body.start)
+      if (slot === undefined) {
+        return Response.json({ message: 'slot is unavailable' }, { status: 409 })
+      }
+      const created: Booking = {
+        id: `bk-${bookings.length + 1}`,
+        meetingTypeId: meetingType.id,
+        meetingTypeName: meetingType.title,
+        start: slot.start,
+        end: slot.end,
+        guestName,
+        guestContact,
+      }
+      bookings.push(created)
+      for (const [id, list] of slots) {
+        slots.set(
+          id,
+          list.filter(
+            (item) =>
+              !(new Date(item.start) < new Date(slot.end) && new Date(slot.start) < new Date(item.end)),
+          ),
+        )
+      }
+      return Response.json(created, { status: 201 })
     }
 
     if (request.method === 'POST' && url.pathname === '/api/meeting-types') {
@@ -65,7 +116,7 @@ function installFetchMock(
   })
 
   vi.stubGlobal('fetch', fetchMock)
-  return { meetingTypes, fetchMock }
+  return { meetingTypes, fetchMock, bookings, slots }
 }
 
 afterEach(() => {
@@ -233,6 +284,95 @@ describe('Guest slot calendar', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('meeting type not found')
+  })
+
+  const slots: Slot[] = [
+    // 10:00–10:30 and 10:30–11:00 in Europe/Moscow (UTC+3).
+    { start: '2026-01-15T07:00:00Z', end: '2026-01-15T07:30:00Z' },
+    { start: '2026-01-15T07:30:00Z', end: '2026-01-15T08:00:00Z' },
+  ]
+
+  async function openGuestSlots(user: ReturnType<typeof userEvent.setup>) {
+    const mock = installFetchMock([meetingType], { 'mt-1': slots })
+    render(<App />)
+    await screen.findByText('Звонок с клиентом')
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
+    await screen.findByRole('button', { name: '10:00–10:30' })
+    return mock
+  }
+
+  it('books a free slot, shows confirmation and removes the slot from available ones', async () => {
+    const user = userEvent.setup()
+    const { bookings } = await openGuestSlots(user)
+
+    await user.click(screen.getByRole('button', { name: '10:00–10:30' }))
+    expect(await screen.findByRole('heading', { name: 'Запись на звонок' })).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Ваше имя'), 'Анна')
+    await user.type(screen.getByLabelText('Контакт для связи'), 'anna@example.com')
+    await user.click(screen.getByRole('button', { name: 'Записаться' }))
+
+    const confirmation = await screen.findByRole('status')
+    expect(confirmation).toHaveTextContent('Вы записаны на звонок')
+    expect(confirmation).toHaveTextContent('Звонок с клиентом')
+    expect(confirmation).toHaveTextContent('10:00–10:30')
+
+    expect(bookings).toHaveLength(1)
+    expect(bookings[0]).toMatchObject({
+      meetingTypeId: 'mt-1',
+      start: '2026-01-15T07:00:00Z',
+      guestName: 'Анна',
+      guestContact: 'anna@example.com',
+    })
+    expect(screen.queryByRole('button', { name: '10:00–10:30' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '10:30–11:00' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Ваше имя')).not.toBeInTheDocument()
+  })
+
+  it('shows a validation error and keeps form values when guest data is missing', async () => {
+    const user = userEvent.setup()
+    const { bookings } = await openGuestSlots(user)
+
+    await user.click(screen.getByRole('button', { name: '10:00–10:30' }))
+    await user.type(screen.getByLabelText('Ваше имя'), 'Анна')
+    await user.click(screen.getByRole('button', { name: 'Записаться' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('guest name and contact are required')
+    expect(bookings).toHaveLength(0)
+    expect(screen.getByLabelText('Ваше имя')).toHaveValue('Анна')
+    expect(screen.getByLabelText('Контакт для связи')).toHaveValue('')
+  })
+
+  it('shows a clear conflict error and refreshes slots when the slot was booked concurrently', async () => {
+    const user = userEvent.setup()
+    const { bookings } = await openGuestSlots(user)
+
+    await user.click(screen.getByRole('button', { name: '10:00–10:30' }))
+    await user.type(screen.getByLabelText('Ваше имя'), 'Анна')
+    await user.type(screen.getByLabelText('Контакт для связи'), 'anna@example.com')
+
+    // Another guest books the same slot after the calendar was loaded.
+    const concurrent = await fetch(`${window.location.origin}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        meetingTypeId: 'mt-1',
+        start: '2026-01-15T07:00:00Z',
+        guestName: 'Борис',
+        guestContact: 'boris@example.com',
+      }),
+    })
+    expect(concurrent.status).toBe(201)
+
+    await user.click(screen.getByRole('button', { name: 'Записаться' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Это время уже занято')
+    expect(bookings).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '10:00–10:30' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '10:30–11:00' })).toBeInTheDocument()
   })
 
   it('lets the guest switch back to the owner screen', async () => {

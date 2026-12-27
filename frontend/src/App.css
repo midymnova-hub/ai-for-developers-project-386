@@ -200,10 +200,77 @@
 }
 
 .slot-item {
+  font-variant-numeric: tabular-nums;
+}
+
+.slot-option {
+  font: inherit;
   padding: 8px 12px;
   border: 1px solid var(--accent-border);
   border-radius: 8px;
   background: var(--bg);
   color: var(--text-h);
-  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.slot-option:hover,
+.slot-option[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.booking-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.booking-panel h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.booking-summary {
+  margin: 0;
+  font-size: 15px;
+  color: var(--accent);
+}
+
+.booking-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.booking-form button {
+  align-self: flex-start;
+  font-size: 16px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.booking-form button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.success {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 15px;
 }
