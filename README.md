@@ -58,16 +58,42 @@
 
 ## Установка
 
-<!-- Опишите установку: клонирование, зависимости, переменные окружения -->
+Нужен [mise](https://mise.jdx.dev) — версии Go 1.27.5, Node 26.13.0 и pnpm 12.30.1 зафиксированы в `mise.toml` и `mise.lock`.
 
 ```bash
 git clone https://github.com/midymnova-hub/ai-for-developers-project-386.git
 cd ai-for-developers-project-386
+mise install
+mise run setup
 ```
+
+`mise run setup` устанавливает зависимости backend/frontend/contract и git-хуки.
 
 ## Использование
 
-<!-- Добавьте примеры запуска и запись asciinema — именно это смотрит работодатель -->
+Запуск каркаса локально (два терминала из корня проекта).
+
+Backend (Go, порт 8080 по умолчанию; изменить можно переменной `PORT`):
+
+```bash
+cd backend
+mise exec -- go run .
+# проверка: curl http://localhost:8080/health → {"status":"ok"}
+```
+
+Frontend (React + Vite, порт 5173):
+
+```bash
+cd frontend
+mise exec -- pnpm run dev
+# открыть http://localhost:5173
+```
+
+Все проверки (формат, линтеры, тесты, E2E):
+
+```bash
+mise run check
+```
 
 ---
 
