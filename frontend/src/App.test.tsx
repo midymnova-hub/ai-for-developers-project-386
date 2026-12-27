@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { Booking, MeetingType } from './sdk'
+import { createBooking, type Booking, type MeetingType } from './sdk'
 import { setupFixedClock } from './test/clock'
 import { installFetchMock } from './test/mockApi'
 
@@ -452,17 +452,15 @@ describe('Guest slot calendar', () => {
     await user.type(screen.getByLabelText('Контакт для связи'), 'anna@example.com')
 
     // Another guest books the same slot after the calendar was loaded.
-    const concurrent = await fetch(`${window.location.origin}/api/bookings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const concurrent = await createBooking({
+      body: {
         meetingTypeId: 'mt-1',
         start: '2026-01-15T07:00:00Z',
         guestName: 'Борис',
         guestContact: 'boris@example.com',
-      }),
+      },
     })
-    expect(concurrent.status).toBe(201)
+    expect(concurrent.response?.status).toBe(201)
 
     await user.click(screen.getByRole('button', { name: 'Записаться' }))
 
