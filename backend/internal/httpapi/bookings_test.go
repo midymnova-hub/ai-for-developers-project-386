@@ -9,61 +9,6 @@ import (
 	"testing"
 )
 
-func createMeetingTypeViaHTTP(t *testing.T, handler http.Handler, body string) meetingTypeResponse {
-	t.Helper()
-	rec := doRequest(t, handler, http.MethodPost, "/api/meeting-types", body)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create meeting type status = %d, want %d; body = %s", rec.Code, http.StatusCreated, rec.Body)
-	}
-	var mt meetingTypeResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &mt); err != nil {
-		t.Fatalf("decode meeting type: %v; body = %s", err, rec.Body)
-	}
-	return mt
-}
-
-func listSlotStarts(t *testing.T, handler http.Handler, meetingTypeID string) []string {
-	t.Helper()
-	rec := doRequest(t, handler, http.MethodGet, "/api/meeting-types/"+meetingTypeID+"/slots", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("list slots status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body)
-	}
-	var slots []struct {
-		Start string `json:"start"`
-		End   string `json:"end"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &slots); err != nil {
-		t.Fatalf("decode slots: %v; body = %s", err, rec.Body)
-	}
-	starts := make([]string, 0, len(slots))
-	for _, slot := range slots {
-		starts = append(starts, slot.Start)
-	}
-	return starts
-}
-
-func assertSingleMessageError(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) string {
-	t.Helper()
-	if rec.Code != wantStatus {
-		t.Fatalf("status = %d, want %d; body = %s", rec.Code, wantStatus, rec.Body)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode error response: %v; body = %s", err, rec.Body)
-	}
-	message, ok := got["message"].(string)
-	if !ok || strings.TrimSpace(message) == "" {
-		t.Fatalf("expected non-empty message, got %v", got)
-	}
-	if len(got) != 1 {
-		t.Fatalf("error response should contain only message, got %v", got)
-	}
-	return message
-}
-
 func TestCreateBookingReturnsCreatedAndHidesSlot(t *testing.T) {
 	handler := newTestRouter(t)
 	mt := createMeetingTypeViaHTTP(t, handler,
@@ -112,44 +57,54 @@ func TestCreateBookingReturnsCreatedAndHidesSlot(t *testing.T) {
 
 func TestCreateBookingRejectsInvalidInput(t *testing.T) {
 	cases := []struct {
-		name string
-		body string
+		name        string
+		body        string
+		wantMessage string
 	}{
 		{
-			name: "missing guest name",
-			body: `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestContact":"anna@example.com"}`,
+			name:        "missing guest name",
+			body:        `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestContact":"anna@example.com"}`,
+			wantMessage: "guest name and contact are required",
 		},
 		{
-			name: "blank guest name",
-			body: `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestName":"   ","guestContact":"anna@example.com"}`,
+			name:        "blank guest name",
+			body:        `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestName":"   ","guestContact":"anna@example.com"}`,
+			wantMessage: "guest name and contact are required",
 		},
 		{
-			name: "missing guest contact",
-			body: `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestName":"Анна"}`,
+			name:        "missing guest contact",
+			body:        `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestName":"Анна"}`,
+			wantMessage: "guest name and contact are required",
 		},
 		{
-			name: "blank guest contact",
-			body: `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestName":"Анна","guestContact":"  "}`,
+			name:        "blank guest contact",
+			body:        `{"meetingTypeId":"mt-1","start":"2026-01-15T10:00:00Z","guestName":"Анна","guestContact":"  "}`,
+			wantMessage: "guest name and contact are required",
 		},
 		{
-			name: "malformed json",
-			body: `{"meetingTypeId":`,
+			name:        "malformed json",
+			body:        `{"meetingTypeId":`,
+			wantMessage: "invalid request body",
 		},
 		{
-			name: "empty body",
-			body: ``,
+			name:        "empty body",
+			body:        ``,
+			wantMessage: "invalid request body",
 		},
 		{
-			name: "wrong start type",
-			body: `{"meetingTypeId":"mt-1","start":123,"guestName":"Анна","guestContact":"anna@example.com"}`,
+			name:        "wrong start type",
+			body:        `{"meetingTypeId":"mt-1","start":123,"guestName":"Анна","guestContact":"anna@example.com"}`,
+			wantMessage: "invalid request body",
 		},
 		{
-			name: "invalid start format",
-			body: `{"meetingTypeId":"mt-1","start":"not-a-date","guestName":"Анна","guestContact":"anna@example.com"}`,
+			name:        "invalid start format",
+			body:        `{"meetingTypeId":"mt-1","start":"not-a-date","guestName":"Анна","guestContact":"anna@example.com"}`,
+			wantMessage: "invalid start time",
 		},
 		{
-			name: "empty start",
-			body: `{"meetingTypeId":"mt-1","start":"","guestName":"Анна","guestContact":"anna@example.com"}`,
+			name:        "empty start",
+			body:        `{"meetingTypeId":"mt-1","start":"","guestName":"Анна","guestContact":"anna@example.com"}`,
+			wantMessage: "invalid start time",
 		},
 	}
 
@@ -161,7 +116,9 @@ func TestCreateBookingRejectsInvalidInput(t *testing.T) {
 			body := strings.ReplaceAll(tc.body, "mt-1", mt.ID)
 			rec := doRequest(t, handler, http.MethodPost, "/api/bookings", body)
 
-			assertSingleMessageError(t, rec, http.StatusBadRequest)
+			if message := assertSingleMessageError(t, rec, http.StatusBadRequest); message != tc.wantMessage {
+				t.Fatalf("message = %q, want %q", message, tc.wantMessage)
+			}
 
 			starts := listSlotStarts(t, handler, mt.ID)
 			if starts[0] != "2026-01-15T10:00:00Z" {

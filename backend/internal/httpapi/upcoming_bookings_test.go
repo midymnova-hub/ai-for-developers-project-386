@@ -1,13 +1,10 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/midymnova-hub/ai-for-developers-project-386/backend/internal/booking"
 )
 
 func TestListBookingsReturnsEmptyArray(t *testing.T) {
@@ -24,31 +21,6 @@ func TestListBookingsReturnsEmptyArray(t *testing.T) {
 	if got := strings.TrimSpace(rec.Body.String()); got != "[]" {
 		t.Fatalf("body = %s, want []", got)
 	}
-}
-
-func newRouterWithClock(t *testing.T, now *time.Time) http.Handler {
-	t.Helper()
-	svc, err := booking.NewService(func() time.Time { return *now })
-	if err != nil {
-		t.Fatalf("new service: %v", err)
-	}
-	return NewRouter(svc)
-}
-
-func listBookingsViaHTTP(t *testing.T, handler http.Handler) []bookingResponse {
-	t.Helper()
-	rec := doRequest(t, handler, http.MethodGet, "/api/bookings", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("list bookings status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
-	}
-	var got []bookingResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode bookings: %v; body = %s", err, rec.Body)
-	}
-	return got
 }
 
 func TestListBookingsReturnsUpcomingBookingsSortedByStart(t *testing.T) {
