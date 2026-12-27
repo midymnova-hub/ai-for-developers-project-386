@@ -140,3 +140,4 @@
   - E2E — Playwright Chromium на полном стеке (backend :18080, Vite :5173): `frontend/e2e/smoke.spec.ts`, `meeting-types.spec.ts`, `guest-slots.spec.ts`, `guest-booking.spec.ts`, `owner-bookings.spec.ts`.
 - Проверка чувствительности теста: временно нарушить одно правило бронирования (например, снять запрет пересечений) и убедиться, что падают профильные тесты — `TestBookAndOverlapRules` (домен, `backend/internal/booking/service_test.go`) и `TestCreateBookingRejectsOverlapWithAnotherMeetingType` (HTTP API, `backend/internal/httpapi/bookings_test.go`), — затем откатить нарушение и подтвердить зелёный прогон.
 - После первой функции настраивается release-please. Контракт: `release-type: simple`; корневой пакет `.` с компонентом `release`; `include-component-in-tag: false` (теги вида `vX.Y.Z`); манифест `.release-please-manifest.json` стартует с `0.0.0`. Conventional Commits определяют следующую версию, CHANGELOG, релизный PR и тег.
+
