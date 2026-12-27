@@ -27,7 +27,7 @@ export async function createMeetingTypeViaApi(
 }
 
 export async function createMeetingTypeAsOwner(page: Page, input: MeetingTypeInput) {
-  await page.goto('/')
+  await page.goto('/owner')
   await expect(page.getByRole('heading', { name: 'Типы встреч' })).toBeVisible()
   await page.getByLabel('Название').fill(input.title)
   await page.getByLabel('Описание').fill(input.description ?? '')
@@ -39,13 +39,14 @@ export async function createMeetingTypeAsOwner(page: Page, input: MeetingTypeInp
 }
 
 export async function openGuestMeetingType(page: Page, title: string) {
-  await page.getByRole('button', { name: 'Гость' }).click()
+  await page.getByRole('link', { name: 'Записаться', exact: true }).click()
+  await expect(page).toHaveURL(/\/book$/)
   await expect(page.getByRole('heading', { name: 'Выберите тип встречи' })).toBeVisible()
   await page.getByRole('button', { name: title }).click()
   await expect(page.getByRole('heading', { name: 'Свободное время' })).toBeVisible()
 }
 
 export async function openOwnerBookings(page: Page) {
-  await page.getByRole('button', { name: 'Владелец' }).click()
+  await page.getByRole('link', { name: 'Для владельца' }).click()
   await expect(page.getByRole('heading', { name: 'Предстоящие встречи' })).toBeVisible()
 }

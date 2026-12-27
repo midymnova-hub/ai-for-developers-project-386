@@ -12,6 +12,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function renderAppAt(path: string) {
+  window.history.replaceState(null, '', path)
+  return render(<App />)
+}
+
 describe('App', () => {
   it('shows meeting types loaded from the API', async () => {
     installFetchMock([
@@ -23,7 +28,7 @@ describe('App', () => {
       },
     ])
 
-    render(<App />)
+    renderAppAt('/owner')
 
     expect(await screen.findByText('Звонок с клиентом')).toBeInTheDocument()
     expect(screen.getByText('Обсуждение проекта')).toBeInTheDocument()
@@ -34,7 +39,7 @@ describe('App', () => {
     const user = userEvent.setup()
     const { meetingTypes } = installFetchMock()
 
-    render(<App />)
+    renderAppAt('/owner')
     expect(await screen.findByText('Пока нет типов встреч')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Название'), 'Знакомство')
@@ -61,11 +66,11 @@ describe('App', () => {
       durationMinutes: 45,
     })
 
-    const first = render(<App />)
+    const first = renderAppAt('/owner')
     expect(await screen.findByText('Звонок с клиентом')).toBeInTheDocument()
     first.unmount()
 
-    render(<App />)
+    renderAppAt('/owner')
     expect(await screen.findByText('Звонок с клиентом')).toBeInTheDocument()
     expect(screen.getByText('45 минут')).toBeInTheDocument()
   })
@@ -74,7 +79,7 @@ describe('App', () => {
     const user = userEvent.setup()
     const { meetingTypes } = installFetchMock()
 
-    render(<App />)
+    renderAppAt('/owner')
     expect(await screen.findByText('Пока нет типов встреч')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Название'), 'Звонок')
@@ -94,7 +99,7 @@ describe('App', () => {
     const user = userEvent.setup()
     const { meetingTypes } = installFetchMock()
 
-    render(<App />)
+    renderAppAt('/owner')
     expect(await screen.findByText('Пока нет типов встреч')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Описание'), 'Описание останется')
@@ -114,7 +119,7 @@ describe('App', () => {
       meetingTypesLoadErrorOnce: { status: 500, message: 'internal server error' },
     })
 
-    render(<App />)
+    renderAppAt('/owner')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(
       'Не удалось загрузить типы встреч. Попробуйте обновить страницу.',
@@ -155,7 +160,7 @@ describe('Owner upcoming bookings', () => {
   it('shows upcoming bookings with type, Moscow date and time, and guest details', async () => {
     installFetchMock([], {}, [bookingB, bookingA])
 
-    render(<App />)
+    renderAppAt('/owner')
 
     const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     const items = within(list).getAllByRole('listitem')
@@ -177,7 +182,7 @@ describe('Owner upcoming bookings', () => {
   it('shows an empty state when there are no upcoming bookings', async () => {
     installFetchMock([], {}, [])
 
-    render(<App />)
+    renderAppAt('/owner')
 
     expect(await screen.findByText('Пока нет предстоящих встреч')).toBeInTheDocument()
   })
@@ -185,7 +190,7 @@ describe('Owner upcoming bookings', () => {
   it('shows a localized API error when upcoming bookings cannot be loaded', async () => {
     installFetchMock([], {}, { status: 500, message: 'internal server error' })
 
-    render(<App />)
+    renderAppAt('/owner')
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(
@@ -197,7 +202,7 @@ describe('Owner upcoming bookings', () => {
     const user = userEvent.setup()
     const mock = installFetchMock([], {}, [bookingA])
 
-    render(<App />)
+    renderAppAt('/owner')
     const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     expect(within(list).getByText('Анна')).toBeInTheDocument()
     expect(within(list).queryByText('Борис')).not.toBeInTheDocument()
@@ -213,7 +218,7 @@ describe('Owner upcoming bookings', () => {
   it('refreshes upcoming bookings automatically when the window regains focus', async () => {
     const mock = installFetchMock([], {}, [bookingA])
 
-    render(<App />)
+    renderAppAt('/owner')
     const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     expect(within(list).getByText('Анна')).toBeInTheDocument()
     expect(within(list).queryByText('Борис')).not.toBeInTheDocument()
@@ -238,7 +243,7 @@ describe('Owner upcoming bookings', () => {
     }
     installFetchMock([], {}, [pastBooking, bookingA])
 
-    render(<App />)
+    renderAppAt('/owner')
 
     const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     const items = within(list).getAllByRole('listitem')
@@ -250,7 +255,7 @@ describe('Owner upcoming bookings', () => {
   it('hides a booking that becomes past after the list is refreshed', async () => {
     installFetchMock([], {}, [bookingA, bookingB])
 
-    render(<App />)
+    renderAppAt('/owner')
     const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
 
@@ -274,10 +279,10 @@ describe('Owner upcoming bookings', () => {
       'mt-1': [{ start: '2026-01-15T07:00:00Z', end: '2026-01-15T07:30:00Z' }],
     })
 
-    render(<App />)
+    renderAppAt('/owner')
     expect(await screen.findByText('Пока нет предстоящих встреч')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await user.click(screen.getByRole('link', { name: 'Записаться' }))
     await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
     await user.click(await screen.findByRole('button', { name: '10:00–10:30' }))
     await user.type(screen.getByLabelText('Ваше имя'), 'Анна')
@@ -285,7 +290,7 @@ describe('Owner upcoming bookings', () => {
     await user.click(screen.getByRole('button', { name: 'Записаться' }))
     await screen.findByRole('status')
 
-    await user.click(screen.getByRole('button', { name: 'Владелец' }))
+    await user.click(screen.getByRole('link', { name: 'Для владельца' }))
 
     const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     const item = within(list).getByRole('listitem')
@@ -304,10 +309,9 @@ describe('Guest slot calendar', () => {
     durationMinutes: 30,
   }
 
-  async function openGuest(user: ReturnType<typeof userEvent.setup>) {
-    render(<App />)
+  async function openGuest() {
+    renderAppAt('/book')
     await screen.findAllByText('Звонок с клиентом')
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
     expect(await screen.findByRole('heading', { name: 'Выберите тип встречи' })).toBeInTheDocument()
   }
 
@@ -323,7 +327,7 @@ describe('Guest slot calendar', () => {
       ],
     })
 
-    await openGuest(user)
+    await openGuest()
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slots'))).toBe(false)
 
     await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
@@ -360,7 +364,7 @@ describe('Guest slot calendar', () => {
     const user = userEvent.setup()
     installFetchMock([meetingType], { 'mt-1': [] })
 
-    await openGuest(user)
+    await openGuest()
     await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
 
     const calendar = await screen.findByLabelText('Календарь свободных слотов')
@@ -375,7 +379,7 @@ describe('Guest slot calendar', () => {
       'mt-1': { status: 404, message: 'meeting type not found' },
     })
 
-    await openGuest(user)
+    await openGuest()
     await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
 
     const alert = await screen.findByRole('alert')
@@ -390,7 +394,7 @@ describe('Guest slot calendar', () => {
 
   async function openGuestSlots(user: ReturnType<typeof userEvent.setup>) {
     const mock = installFetchMock([meetingType], { 'mt-1': slots })
-    await openGuest(user)
+    await openGuest()
     await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
     await screen.findByRole('button', { name: '10:00–10:30' })
     return mock
@@ -473,15 +477,114 @@ describe('Guest slot calendar', () => {
     const user = userEvent.setup()
     installFetchMock()
 
-    render(<App />)
+    renderAppAt('/owner')
     await screen.findByText('Пока нет типов встреч')
 
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await user.click(screen.getByRole('link', { name: 'Записаться' }))
     expect(await screen.findByRole('heading', { name: 'Выберите тип встречи' })).toBeInTheDocument()
     expect(screen.getByText('Пока нет типов встреч')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Владелец' }))
+    await user.click(screen.getByRole('link', { name: 'Для владельца' }))
     expect(await screen.findByRole('heading', { name: 'Типы встреч' })).toBeInTheDocument()
     expect(screen.getByLabelText('Название')).toBeInTheDocument()
+  })
+})
+
+describe('Home page and routing', () => {
+  it('shows the heading, short description, CTA and guest capabilities without calling the API', () => {
+    const { fetchMock } = installFetchMock()
+
+    renderAppAt('/')
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Календарь звонков' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Запишитесь на звонок в удобное время, без регистрации'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Как это работает' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Условия записи' })).not.toBeInTheDocument()
+
+    const cta = screen.getByRole('link', { name: 'Записаться на звонок' })
+    expect(cta).toHaveAttribute('href', '/book')
+    expect(screen.getByRole('link', { name: 'Записаться' })).toHaveAttribute('href', '/book')
+    expect(screen.getByRole('link', { name: 'Для владельца' })).toHaveAttribute('href', '/owner')
+
+    expect(screen.getByRole('heading', { name: 'Возможности' })).toBeInTheDocument()
+    const capabilities = screen.getByRole('list')
+    expect(within(capabilities).getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.getByRole('heading', { name: 'Без регистрации' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Запишитесь на звонок, указав только имя и контакт.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Выбор типа встречи' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Выберите подходящий тип встречи и удобную длительность звонка.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Календарь на 14 дней' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Свободные слоты в рабочие часы 09:00–18:00 (МСК) с шагом 30 минут.'),
+    ).toBeInTheDocument()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('leads from home to the booking page via the CTA link', async () => {
+    const user = userEvent.setup()
+    installFetchMock()
+
+    renderAppAt('/')
+    await user.click(screen.getByRole('link', { name: 'Записаться на звонок' }))
+
+    expect(window.location.pathname).toBe('/book')
+    expect(
+      await screen.findByRole('heading', { name: 'Выберите тип встречи' }),
+    ).toBeInTheDocument()
+  })
+
+  it('opens the owner screen from the header link', async () => {
+    const user = userEvent.setup()
+    installFetchMock()
+
+    renderAppAt('/')
+    await user.click(screen.getByRole('link', { name: 'Для владельца' }))
+
+    expect(window.location.pathname).toBe('/owner')
+    expect(await screen.findByRole('heading', { name: 'Типы встреч' })).toBeInTheDocument()
+  })
+
+  it('returns home via the brand link from the booking page', async () => {
+    const user = userEvent.setup()
+    installFetchMock()
+
+    renderAppAt('/book')
+    await screen.findByText('Пока нет типов встреч')
+    await user.click(screen.getByRole('link', { name: 'Календарь звонков' }))
+
+    expect(window.location.pathname).toBe('/')
+    expect(screen.getByRole('heading', { level: 1, name: 'Календарь звонков' })).toBeInTheDocument()
+  })
+
+  it('moves back to the previous screen on browser history navigation', async () => {
+    const user = userEvent.setup()
+    installFetchMock()
+
+    renderAppAt('/')
+    await user.click(screen.getByRole('link', { name: 'Записаться на звонок' }))
+    expect(window.location.pathname).toBe('/book')
+
+    window.history.replaceState(null, '', '/')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Календарь звонков' }),
+    ).toBeInTheDocument()
+  })
+
+  it('falls back to home for an unknown path', () => {
+    installFetchMock()
+
+    renderAppAt('/unknown')
+
+    expect(window.location.pathname).toBe('/')
+    expect(screen.getByRole('heading', { level: 1, name: 'Календарь звонков' })).toBeInTheDocument()
   })
 })

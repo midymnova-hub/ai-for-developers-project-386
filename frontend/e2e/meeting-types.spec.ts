@@ -18,7 +18,7 @@ test('owner creates a meeting type and sees it in the list after reload', async 
 })
 
 test('owner sees a localized validation error and form values are preserved', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/owner')
   await expect(page.getByRole('heading', { name: 'Типы встреч' })).toBeVisible()
 
   await page.getByLabel('Название').fill('Некорректная встреча')
