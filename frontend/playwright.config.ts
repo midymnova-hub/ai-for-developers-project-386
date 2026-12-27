@@ -20,7 +20,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `pnpm run dev -- --host 127.0.0.1 --port ${frontendPort}`,
+      command: `VITE_API_PROXY_TARGET=http://127.0.0.1:${backendPort} pnpm run dev -- --host 127.0.0.1 --port ${frontendPort}`,
       url: `http://127.0.0.1:${frontendPort}`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

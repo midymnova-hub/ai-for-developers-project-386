@@ -1,119 +1,167 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState, type FormEvent } from 'react'
+import './api'
 import './App.css'
+import { createMeetingType, listMeetingTypes, type MeetingType } from './sdk'
+
+type FormState = {
+  title: string
+  description: string
+  durationMinutes: string
+}
+
+const EMPTY_FORM: FormState = {
+  title: '',
+  description: '',
+  durationMinutes: '',
+}
+
+function apiErrorMessage(error: unknown, fallback: string): string {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    !(error instanceof Error) &&
+    'message' in error
+  ) {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string' && message.trim() !== '') {
+      return message
+    }
+  }
+  return fallback
+}
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [meetingTypes, setMeetingTypes] = useState<MeetingType[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function load() {
+      const { data, error } = await listMeetingTypes()
+      if (cancelled) {
+        return
+      }
+      if (error !== undefined || data === undefined) {
+        setLoadError(
+          apiErrorMessage(error, 'Не удалось загрузить типы встреч. Попробуйте обновить страницу.'),
+        )
+      } else {
+        setMeetingTypes(data)
+      }
+      setLoading(false)
+    }
+
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitting(true)
+    setSubmitError(null)
+
+    const { data, error } = await createMeetingType({
+      body: {
+        title: form.title,
+        description: form.description,
+        durationMinutes: Number(form.durationMinutes),
+      },
+    })
+
+    setSubmitting(false)
+
+    if (error !== undefined || data === undefined) {
+      setSubmitError(
+        apiErrorMessage(error, 'Не удалось создать тип встречи. Попробуйте ещё раз.'),
+      )
+      return
+    }
+
+    setMeetingTypes((prev) => [...prev, data])
+    setForm(EMPTY_FORM)
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+    <main className="app">
+      <header className="app-header">
+        <h1>Календарь звонков</h1>
+        <p>Создавайте типы встреч, чтобы гости могли выбрать удобное время.</p>
+      </header>
+
+      <section className="panel" aria-labelledby="create-meeting-type-heading">
+        <h2 id="create-meeting-type-heading">Новый тип встречи</h2>
+        <form className="meeting-type-form" onSubmit={handleSubmit} noValidate>
+          <div className="field">
+            <label htmlFor="meeting-title">Название</label>
+            <input
+              id="meeting-title"
+              name="title"
+              type="text"
+              value={form.title}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="meeting-description">Описание</label>
+            <textarea
+              id="meeting-description"
+              name="description"
+              rows={3}
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="meeting-duration">Длительность, минут</label>
+            <input
+              id="meeting-duration"
+              name="durationMinutes"
+              type="number"
+              value={form.durationMinutes}
+              onChange={(event) => setForm({ ...form, durationMinutes: event.target.value })}
+            />
+          </div>
+          {submitError !== null && (
+            <p className="error" role="alert">
+              {submitError}
+            </p>
+          )}
+          <button type="submit" disabled={submitting}>
+            {submitting ? 'Создаём…' : 'Создать тип встречи'}
+          </button>
+        </form>
+      </section>
+
+      <section className="panel" aria-labelledby="meeting-types-heading">
+        <h2 id="meeting-types-heading">Типы встреч</h2>
+        {loading ? (
+          <p>Загрузка…</p>
+        ) : loadError !== null ? (
+          <p className="error" role="alert">
+            {loadError}
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
+        ) : meetingTypes.length === 0 ? (
+          <p>Пока нет типов встреч</p>
+        ) : (
+          <ul className="meeting-types" aria-label="Список типов встреч">
+            {meetingTypes.map((meetingType) => (
+              <li key={meetingType.id} className="meeting-type-card">
+                <h3>{meetingType.title}</h3>
+                {meetingType.description !== '' && <p>{meetingType.description}</p>}
+                <p className="meeting-type-duration">{meetingType.durationMinutes} минут</p>
+              </li>
+            ))}
           </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+        )}
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
