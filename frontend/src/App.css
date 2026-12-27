@@ -114,3 +114,96 @@
   font-size: 14px;
   color: var(--accent);
 }
+
+.app-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.app-tab {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.app-tab[aria-pressed='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.meeting-type-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.meeting-type-option:hover,
+.meeting-type-option[aria-pressed='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.meeting-type-option-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.meeting-type-option-description {
+  font-size: 15px;
+}
+
+.meeting-type-option .meeting-type-duration {
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.guest-timezone {
+  margin: 0;
+  font-size: 14px;
+}
+
+.slot-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.slot-day h3 {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-h);
+  margin: 0 0 10px;
+}
+
+.slot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slot-item {
+  padding: 8px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/midymnova-hub/ai-for-developers-project-386/backend/internal/booking"
 )
@@ -23,6 +24,11 @@ type createMeetingTypeRequest struct {
 	DurationMinutes int    `json:"durationMinutes"`
 }
 
+type slotResponse struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
 type apiError struct {
 	Message string `json:"message"`
 }
@@ -33,6 +39,7 @@ func NewRouter(svc *booking.Service) http.Handler {
 	mux.HandleFunc("GET /health", handleHealth)
 	mux.HandleFunc("GET /api/meeting-types", handleListMeetingTypes(svc))
 	mux.HandleFunc("POST /api/meeting-types", handleCreateMeetingType(svc))
+	mux.HandleFunc("GET /api/meeting-types/{id}/slots", handleListSlots(svc))
 	return mux
 }
 
@@ -70,6 +77,29 @@ func handleCreateMeetingType(svc *booking.Service) http.HandlerFunc {
 		}
 
 		writeJSON(w, http.StatusCreated, toMeetingTypeResponse(mt))
+	}
+}
+
+func handleListSlots(svc *booking.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		slots, err := svc.AvailableSlots(r.PathValue("id"))
+		if err != nil {
+			if errors.Is(err, booking.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "meeting type not found")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "internal server error")
+			return
+		}
+
+		out := make([]slotResponse, 0, len(slots))
+		for _, slot := range slots {
+			out = append(out, slotResponse{
+				Start: slot.Start.UTC().Format(time.RFC3339),
+				End:   slot.End.UTC().Format(time.RFC3339),
+			})
+		}
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 
