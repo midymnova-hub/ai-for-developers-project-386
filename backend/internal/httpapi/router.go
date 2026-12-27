@@ -57,6 +57,7 @@ func NewRouter(svc *booking.Service) http.Handler {
 	mux.HandleFunc("GET /api/meeting-types", handleListMeetingTypes(svc))
 	mux.HandleFunc("POST /api/meeting-types", handleCreateMeetingType(svc))
 	mux.HandleFunc("GET /api/meeting-types/{id}/slots", handleListSlots(svc))
+	mux.HandleFunc("GET /api/bookings", handleListBookings(svc))
 	mux.HandleFunc("POST /api/bookings", handleCreateBooking(svc))
 	return mux
 }
@@ -116,6 +117,17 @@ func handleListSlots(svc *booking.Service) http.HandlerFunc {
 				Start: slot.Start.UTC().Format(time.RFC3339),
 				End:   slot.End.UTC().Format(time.RFC3339),
 			})
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+func handleListBookings(svc *booking.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		bookings := svc.ListUpcomingBookings()
+		out := make([]bookingResponse, 0, len(bookings))
+		for _, b := range bookings {
+			out = append(out, toBookingResponse(b))
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
