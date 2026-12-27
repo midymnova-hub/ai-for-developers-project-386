@@ -20,9 +20,12 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app .
 # --- Runtime: один образ — nginx (статика + прокси /api, /health) и Go backend ---
 FROM alpine:3.23
 RUN apk add --no-cache nginx supervisor
-COPY docker/nginx.conf /etc/nginx/http.d/default.conf
+COPY docker/nginx.conf /etc/nginx/http.d/default.conf.template
 COPY docker/supervisord.conf /etc/supervisord.conf
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh
 COPY --from=frontend /src/frontend/dist /usr/share/nginx/html
 COPY --from=backend /out/app /usr/local/bin/app
+ENV PORT=80
 EXPOSE 80
-CMD ["supervisord", "-c", "/etc/supervisord.conf"]
+CMD ["/usr/local/bin/entrypoint.sh"]
