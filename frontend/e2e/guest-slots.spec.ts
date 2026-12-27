@@ -1,15 +1,17 @@
 import { expect, test } from '@playwright/test'
+import { backendUrl, createMeetingTypeViaApi, openGuestMeetingType, uniqueSuffix } from './helpers'
 
-const backendUrl = 'http://127.0.0.1:18080'
-
-test('guest selects a meeting type and sees available slots', async ({ page, request }) => {
-  const suffix = Date.now()
+test('guest selects a meeting type and sees the full 14-day slot calendar', async ({
+  page,
+  request,
+}) => {
+  const suffix = uniqueSuffix()
   const title = `Звонок гостю ${suffix}`
-  const created = await request.post(`${backendUrl}/api/meeting-types`, {
-    data: { title, description: `Гостевая консультация ${suffix}`, durationMinutes: 45 },
+  const meetingType = await createMeetingTypeViaApi(request, {
+    title,
+    description: `Гостевая консультация ${suffix}`,
+    durationMinutes: 45,
   })
-  expect(created.status()).toBe(201)
-  const meetingType = (await created.json()) as { id: string }
 
   const slotsResponse = await request.get(
     `${backendUrl}/api/meeting-types/${meetingType.id}/slots`,
@@ -19,16 +21,17 @@ test('guest selects a meeting type and sees available slots', async ({ page, req
   expect(slots.length).toBeGreaterThan(0)
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'Гость' }).click()
-  await expect(page.getByRole('heading', { name: 'Выберите тип встречи' })).toBeVisible()
-
-  await page.getByRole('button', { name: title }).click()
-  await expect(page.getByRole('heading', { name: 'Свободное время' })).toBeVisible()
+  await openGuestMeetingType(page, title)
 
   const calendar = page.getByLabel('Календарь свободных слотов')
   await expect(calendar).toBeVisible()
+  const days = calendar.locator('.slot-day')
+  await expect(days).toHaveCount(14)
+  for (let index = 0; index < 14; index++) {
+    await expect(days.nth(index).locator('h3')).toBeVisible()
+  }
   await expect(calendar.locator('.slot-item').first()).toHaveText(/\d{2}:\d{2}–\d{2}:\d{2}/)
-  await expect(calendar.locator('.slot-day').first()).toBeVisible()
+  await expect(days.first()).toBeVisible()
 })
 
 test('slots API returns 404 for an unknown meeting type', async ({ request }) => {

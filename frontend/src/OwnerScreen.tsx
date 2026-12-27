@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import './api'
 import { apiErrorMessage } from './errors'
 import {
   createMeetingType,
   listBookings,
   listMeetingTypes,
-  type Booking,
-  type MeetingType,
 } from './sdk'
-import { formatMoscowDateTimeRange } from './slots'
+import { filterUpcomingBookings, formatMoscowDateTimeRange } from './slots'
+import { useApiResource } from './useApiResource'
+import { Button } from './components/ui/button'
+import { Card, CardContent, CardHeader } from './components/ui/card'
+import { Input } from './components/ui/input'
+import { Textarea } from './components/ui/textarea'
 
 type FormState = {
   title: string
@@ -22,71 +24,54 @@ const EMPTY_FORM: FormState = {
   durationMinutes: '',
 }
 
+const BOOKINGS_REFRESH_INTERVAL_MS = 30_000
+
 function OwnerScreen() {
-  const [meetingTypes, setMeetingTypes] = useState<MeetingType[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const {
+    data: meetingTypesData,
+    loading,
+    error: loadError,
+    setData: setMeetingTypes,
+    clearError: clearLoadError,
+  } = useApiResource(listMeetingTypes, 'meeting-types', {
+    fallbackMessage: 'Не удалось загрузить типы встреч. Попробуйте обновить страницу.',
+  })
+  const meetingTypes = meetingTypesData ?? []
+
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [bookings, setBookings] = useState<Booking[]>([])
-  const [bookingsLoading, setBookingsLoading] = useState(true)
-  const [bookingsError, setBookingsError] = useState<string | null>(null)
-  const [bookingsVersion, setBookingsVersion] = useState(0)
+
+  const {
+    data: bookingsData,
+    loading: bookingsLoading,
+    error: bookingsError,
+    reload: reloadBookings,
+  } = useApiResource(listBookings, 'upcoming-bookings', {
+    fallbackMessage:
+      'Не удалось загрузить предстоящие встречи. Попробуйте обновить список.',
+  })
+  const bookings = bookingsData ?? []
 
   useEffect(() => {
-    let cancelled = false
-
-    async function load() {
-      const { data, error } = await listMeetingTypes()
-      if (cancelled) {
-        return
+    function handleFocus() {
+      reloadBookings()
+    }
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        reloadBookings()
       }
-      if (error !== undefined || data === undefined) {
-        setLoadError(
-          apiErrorMessage(error, 'Не удалось загрузить типы встреч. Попробуйте обновить страницу.'),
-        )
-      } else {
-        setMeetingTypes(data)
-      }
-      setLoading(false)
     }
 
-    void load()
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    const intervalId = window.setInterval(reloadBookings, BOOKINGS_REFRESH_INTERVAL_MS)
     return () => {
-      cancelled = true
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.clearInterval(intervalId)
     }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function load() {
-      setBookingsLoading(true)
-      setBookingsError(null)
-
-      const { data, error } = await listBookings()
-      if (cancelled) {
-        return
-      }
-      if (error !== undefined || data === undefined) {
-        setBookingsError(
-          apiErrorMessage(
-            error,
-            'Не удалось загрузить предстоящие встречи. Попробуйте обновить список.',
-          ),
-        )
-      } else {
-        setBookings(data)
-      }
-      setBookingsLoading(false)
-    }
-
-    void load()
-    return () => {
-      cancelled = true
-    }
-  }, [bookingsVersion])
+  }, [reloadBookings])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -110,117 +95,168 @@ function OwnerScreen() {
       return
     }
 
-    setMeetingTypes((prev) => [...prev, data])
+    setMeetingTypes((previous) => [...(previous ?? []), data])
+    clearLoadError()
     setForm(EMPTY_FORM)
   }
 
+  const upcomingBookings = filterUpcomingBookings(bookings)
+
   return (
-    <>
-      <section className="panel" aria-labelledby="create-meeting-type-heading">
-        <h2 id="create-meeting-type-heading">Новый тип встречи</h2>
-        <form className="meeting-type-form" onSubmit={handleSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="meeting-title">Название</label>
-            <input
-              id="meeting-title"
-              name="title"
-              type="text"
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="meeting-description">Описание</label>
-            <textarea
-              id="meeting-description"
-              name="description"
-              rows={3}
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="meeting-duration">Длительность, минут</label>
-            <input
-              id="meeting-duration"
-              name="durationMinutes"
-              type="number"
-              value={form.durationMinutes}
-              onChange={(event) => setForm({ ...form, durationMinutes: event.target.value })}
-            />
-          </div>
-          {submitError !== null && (
-            <p className="error" role="alert">
-              {submitError}
-            </p>
-          )}
-          <button type="submit" disabled={submitting}>
-            {submitting ? 'Создаём…' : 'Создать тип встречи'}
-          </button>
-        </form>
-      </section>
-
-      <section className="panel" aria-labelledby="meeting-types-heading">
-        <h2 id="meeting-types-heading">Типы встреч</h2>
-        {loading ? (
-          <p>Загрузка…</p>
-        ) : loadError !== null ? (
-          <p className="error" role="alert">
-            {loadError}
-          </p>
-        ) : meetingTypes.length === 0 ? (
-          <p>Пока нет типов встреч</p>
-        ) : (
-          <ul className="meeting-types" aria-label="Список типов встреч">
-            {meetingTypes.map((meetingType) => (
-              <li key={meetingType.id} className="meeting-type-card">
-                <h3>{meetingType.title}</h3>
-                {meetingType.description !== '' && <p>{meetingType.description}</p>}
-                <p className="meeting-type-duration">{meetingType.durationMinutes} минут</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="upcoming-bookings-heading">
-        <div className="panel-header">
-          <h2 id="upcoming-bookings-heading">Предстоящие встречи</h2>
-          <button
-            type="button"
-            className="refresh-button"
-            disabled={bookingsLoading}
-            onClick={() => setBookingsVersion((version) => version + 1)}
-          >
-            Обновить
-          </button>
-        </div>
-        {bookingsLoading ? (
-          <p>Загрузка…</p>
-        ) : bookingsError !== null ? (
-          <p className="error" role="alert">
-            {bookingsError}
-          </p>
-        ) : bookings.length === 0 ? (
-          <p>Пока нет предстоящих встреч</p>
-        ) : (
-          <ul className="bookings" aria-label="Список предстоящих встреч">
-            {bookings.map((booking) => (
-              <li key={booking.id} className="booking-card">
-                <h3>{booking.meetingTypeName}</h3>
-                <p className="booking-time">
-                  <time dateTime={booking.start}>
-                    {formatMoscowDateTimeRange(booking.start, booking.end)}
-                  </time>
+    <div className="flex flex-col gap-6">
+      <section aria-labelledby="create-meeting-type-heading">
+        <Card>
+          <CardHeader>
+            <h2 id="create-meeting-type-heading" className="text-xl font-semibold">
+              Новый тип встречи
+            </h2>
+          </CardHeader>
+          <CardContent>
+            <form className="meeting-type-form flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
+              <div className="field flex flex-col gap-1.5">
+                <label htmlFor="meeting-title" className="text-sm font-medium">
+                  Название
+                </label>
+                <Input
+                  id="meeting-title"
+                  name="title"
+                  type="text"
+                  value={form.title}
+                  onChange={(event) => setForm({ ...form, title: event.target.value })}
+                />
+              </div>
+              <div className="field flex flex-col gap-1.5">
+                <label htmlFor="meeting-description" className="text-sm font-medium">
+                  Описание
+                </label>
+                <Textarea
+                  id="meeting-description"
+                  name="description"
+                  rows={3}
+                  value={form.description}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
+                />
+              </div>
+              <div className="field flex flex-col gap-1.5">
+                <label htmlFor="meeting-duration" className="text-sm font-medium">
+                  Длительность, минут
+                </label>
+                <Input
+                  id="meeting-duration"
+                  name="durationMinutes"
+                  type="number"
+                  value={form.durationMinutes}
+                  onChange={(event) =>
+                    setForm({ ...form, durationMinutes: event.target.value })
+                  }
+                />
+              </div>
+              {submitError !== null && (
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  {submitError}
                 </p>
-                <p className="booking-guest">{booking.guestName}</p>
-                <p className="booking-contact">{booking.guestContact}</p>
-              </li>
-            ))}
-          </ul>
-        )}
+              )}
+              <Button type="submit" className="self-start" disabled={submitting}>
+                {submitting ? 'Создаём…' : 'Создать тип встречи'}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
       </section>
-    </>
+
+      <section aria-labelledby="meeting-types-heading">
+        <Card>
+          <CardHeader>
+            <h2 id="meeting-types-heading" className="text-xl font-semibold">
+              Типы встреч
+            </h2>
+          </CardHeader>
+          <CardContent>
+            {loading && meetingTypesData === undefined ? (
+              <p className="text-sm text-muted-foreground">Загрузка…</p>
+            ) : loadError !== null ? (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {loadError}
+              </p>
+            ) : meetingTypes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Пока нет типов встреч</p>
+            ) : (
+              <ul className="meeting-types grid gap-3" aria-label="Список типов встреч">
+                {meetingTypes.map((meetingType) => (
+                  <li
+                    key={meetingType.id}
+                    className="meeting-type-card rounded-lg border bg-muted/30 p-4"
+                  >
+                    <h3 className="text-base font-semibold">{meetingType.title}</h3>
+                    {meetingType.description !== '' && (
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {meetingType.description}
+                      </p>
+                    )}
+                    <p className="meeting-type-duration mt-1 text-xs font-medium text-muted-foreground">
+                      {meetingType.durationMinutes} минут
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      <section aria-labelledby="upcoming-bookings-heading">
+        <Card>
+          <CardHeader>
+            <div className="panel-header flex flex-wrap items-center justify-between gap-3">
+              <h2 id="upcoming-bookings-heading" className="text-xl font-semibold">
+                Предстоящие встречи
+              </h2>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="refresh-button"
+                disabled={bookingsLoading}
+                onClick={reloadBookings}
+              >
+                Обновить
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {bookingsLoading && bookingsData === undefined ? (
+              <p className="text-sm text-muted-foreground">Загрузка…</p>
+            ) : bookingsError !== null ? (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {bookingsError}
+              </p>
+            ) : upcomingBookings.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Пока нет предстоящих встреч</p>
+            ) : (
+              <ul className="bookings grid gap-3" aria-label="Список предстоящих встреч">
+                {upcomingBookings.map((booking) => (
+                  <li
+                    key={booking.id}
+                    className="booking-card rounded-lg border bg-muted/30 p-4"
+                  >
+                    <h3 className="text-base font-semibold">{booking.meetingTypeName}</h3>
+                    <p className="booking-time mt-1 font-mono text-sm tabular-nums text-muted-foreground">
+                      <time dateTime={booking.start}>
+                        {formatMoscowDateTimeRange(booking.start, booking.end)}
+                      </time>
+                    </p>
+                    <p className="booking-guest mt-1 text-sm">{booking.guestName}</p>
+                    <p className="booking-contact mt-1 text-xs text-muted-foreground">
+                      {booking.guestContact}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+    </div>
   )
 }
 

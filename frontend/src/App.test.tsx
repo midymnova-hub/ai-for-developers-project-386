@@ -1,141 +1,12 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { Booking, BookingCreate, MeetingType, Slot } from './sdk'
+import type { Booking, MeetingType } from './sdk'
+import { setupFixedClock } from './test/clock'
+import { installFetchMock } from './test/mockApi'
 
-type SlotsFixture = Slot[] | { status: number; message: string }
-type BookingsFixture = Booking[] | { status: number; message: string }
-
-function installFetchMock(
-  initial: MeetingType[] = [],
-  slotsByType: Record<string, SlotsFixture> = {},
-  bookingsFixture: BookingsFixture = [],
-) {
-  const meetingTypes = [...initial]
-  let nextId = meetingTypes.length + 1
-  const slots = new Map<string, Slot[]>()
-  const slotErrors = new Map<string, { status: number; message: string }>()
-  for (const [id, fixture] of Object.entries(slotsByType)) {
-    if (Array.isArray(fixture)) {
-      slots.set(
-        id,
-        fixture.map((slot) => ({ ...slot })),
-      )
-    } else {
-      slotErrors.set(id, fixture)
-    }
-  }
-  const bookings: Booking[] = Array.isArray(bookingsFixture)
-    ? bookingsFixture.map((booking) => ({ ...booking }))
-    : []
-  const bookingsError = Array.isArray(bookingsFixture) ? null : bookingsFixture
-
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init)
-    const url = new URL(request.url)
-
-    if (request.method === 'GET' && url.pathname === '/api/meeting-types') {
-      return Response.json(meetingTypes)
-    }
-
-    const slotsMatch = url.pathname.match(/^\/api\/meeting-types\/([^/]+)\/slots$/)
-    if (request.method === 'GET' && slotsMatch !== null) {
-      const id = decodeURIComponent(slotsMatch[1])
-      const slotError = slotErrors.get(id)
-      if (slotError !== undefined) {
-        return Response.json({ message: slotError.message }, { status: slotError.status })
-      }
-      if (!meetingTypes.some((meetingType) => meetingType.id === id)) {
-        return Response.json({ message: 'meeting type not found' }, { status: 404 })
-      }
-      return Response.json(slots.get(id) ?? [])
-    }
-
-    if (request.method === 'GET' && url.pathname === '/api/bookings') {
-      if (bookingsError !== null) {
-        return Response.json(
-          { message: bookingsError.message },
-          { status: bookingsError.status },
-        )
-      }
-      const upcoming = [...bookings].sort(
-        (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime(),
-      )
-      return Response.json(upcoming)
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/bookings') {
-      const body = (await request.json()) as Partial<BookingCreate>
-      const guestName = (body.guestName ?? '').trim()
-      const guestContact = (body.guestContact ?? '').trim()
-      if (guestName === '' || guestContact === '') {
-        return Response.json({ message: 'guest name and contact are required' }, { status: 400 })
-      }
-      const meetingType = meetingTypes.find((item) => item.id === body.meetingTypeId)
-      if (meetingType === undefined) {
-        return Response.json({ message: 'meeting type not found' }, { status: 404 })
-      }
-      const typeSlots = slots.get(meetingType.id) ?? []
-      const slot = typeSlots.find((item) => item.start === body.start)
-      if (slot === undefined) {
-        return Response.json({ message: 'slot is unavailable' }, { status: 409 })
-      }
-      const created: Booking = {
-        id: `bk-${bookings.length + 1}`,
-        meetingTypeId: meetingType.id,
-        meetingTypeName: meetingType.title,
-        start: slot.start,
-        end: slot.end,
-        guestName,
-        guestContact,
-      }
-      bookings.push(created)
-      for (const [id, list] of slots) {
-        slots.set(
-          id,
-          list.filter(
-            (item) =>
-              !(new Date(item.start) < new Date(slot.end) && new Date(slot.start) < new Date(item.end)),
-          ),
-        )
-      }
-      return Response.json(created, { status: 201 })
-    }
-
-    if (request.method === 'POST' && url.pathname === '/api/meeting-types') {
-      const body = (await request.json()) as {
-        title?: string
-        description?: string
-        durationMinutes?: number
-      }
-      const title = (body.title ?? '').trim()
-      if (title === '') {
-        return Response.json({ message: 'title is required' }, { status: 400 })
-      }
-      const durationMinutes = body.durationMinutes ?? 0
-      if (!Number.isInteger(durationMinutes) || durationMinutes <= 0 || durationMinutes > 540) {
-        return Response.json(
-          { message: 'duration must be between 1 and 540 minutes' },
-          { status: 400 },
-        )
-      }
-      const created: MeetingType = {
-        id: `mt-${nextId++}`,
-        title,
-        description: (body.description ?? '').trim(),
-        durationMinutes,
-      }
-      meetingTypes.push(created)
-      return Response.json(created, { status: 201 })
-    }
-
-    return Response.json({ message: 'not found' }, { status: 404 })
-  })
-
-  vi.stubGlobal('fetch', fetchMock)
-  return { meetingTypes, fetchMock, bookings, slots }
-}
+setupFixedClock()
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -199,7 +70,7 @@ describe('App', () => {
     expect(screen.getByText('45 минут')).toBeInTheDocument()
   })
 
-  it('shows a validation error from the API and preserves form values', async () => {
+  it('shows a localized validation error from the API and preserves form values', async () => {
     const user = userEvent.setup()
     const { meetingTypes } = installFetchMock()
 
@@ -212,14 +83,14 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Создать тип встречи' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('duration must be between 1 and 540 minutes')
+    expect(alert).toHaveTextContent('Длительность должна быть от 1 до 540 минут')
     expect(screen.getByLabelText('Название')).toHaveValue('Звонок')
     expect(screen.getByLabelText('Описание')).toHaveValue('Важная встреча')
     expect(screen.getByLabelText('Длительность, минут')).toHaveValue(0)
     expect(meetingTypes).toHaveLength(0)
   })
 
-  it('shows a validation error for an empty title without losing the description', async () => {
+  it('shows a localized validation error for an empty title without losing the description', async () => {
     const user = userEvent.setup()
     const { meetingTypes } = installFetchMock()
 
@@ -231,10 +102,31 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Создать тип встречи' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('title is required')
+    expect(alert).toHaveTextContent('Укажите название встречи')
     expect(screen.getByLabelText('Описание')).toHaveValue('Описание останется')
     expect(screen.getByLabelText('Длительность, минут')).toHaveValue(30)
     expect(meetingTypes).toHaveLength(0)
+  })
+
+  it('clears a previous meeting types load error after a successful create', async () => {
+    const user = userEvent.setup()
+    installFetchMock([], {}, [], {
+      meetingTypesLoadErrorOnce: { status: 500, message: 'internal server error' },
+    })
+
+    render(<App />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Не удалось загрузить типы встреч. Попробуйте обновить страницу.',
+    )
+
+    await user.type(screen.getByLabelText('Название'), 'Знакомство')
+    await user.type(screen.getByLabelText('Длительность, минут'), '30')
+    await user.click(screen.getByRole('button', { name: 'Создать тип встречи' }))
+
+    const list = await screen.findByRole('list', { name: 'Список типов встреч' })
+    expect(within(list).getByText('Знакомство')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
@@ -253,7 +145,7 @@ describe('Owner upcoming bookings', () => {
     id: 'bk-2',
     meetingTypeId: 'mt-2',
     meetingTypeName: 'Знакомство',
-    // 09:00–10:00 in Europe/Moscow (UTC+3).
+    // 09:00–10:00 in Europe/Moscow (UTC+3) the next day.
     start: '2026-01-16T06:00:00Z',
     end: '2026-01-16T07:00:00Z',
     guestName: 'Борис',
@@ -290,13 +182,15 @@ describe('Owner upcoming bookings', () => {
     expect(await screen.findByText('Пока нет предстоящих встреч')).toBeInTheDocument()
   })
 
-  it('shows an API error when upcoming bookings cannot be loaded', async () => {
+  it('shows a localized API error when upcoming bookings cannot be loaded', async () => {
     installFetchMock([], {}, { status: 500, message: 'internal server error' })
 
     render(<App />)
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('internal server error')
+    expect(alert).toHaveTextContent(
+      'Не удалось загрузить предстоящие встречи. Попробуйте обновить список.',
+    )
   })
 
   it('refreshes upcoming bookings when the owner clicks the refresh button', async () => {
@@ -314,6 +208,58 @@ describe('Owner upcoming bookings', () => {
     const refreshed = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
     expect(await within(refreshed).findByText('Борис')).toBeInTheDocument()
     expect(within(refreshed).getByText('Анна')).toBeInTheDocument()
+  })
+
+  it('refreshes upcoming bookings automatically when the window regains focus', async () => {
+    const mock = installFetchMock([], {}, [bookingA])
+
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    expect(within(list).getByText('Анна')).toBeInTheDocument()
+    expect(within(list).queryByText('Борис')).not.toBeInTheDocument()
+
+    mock.bookings.push(bookingB)
+    fireEvent.focus(window)
+
+    expect(await screen.findByText('Борис')).toBeInTheDocument()
+    expect(screen.getByText('Анна')).toBeInTheDocument()
+  })
+
+  it('filters out bookings whose start time is in the past', async () => {
+    const pastBooking: Booking = {
+      id: 'bk-past',
+      meetingTypeId: 'mt-1',
+      meetingTypeName: 'Прошедшая встреча',
+      // 08:00–08:30 in Europe/Moscow, before the fixed now (09:00 MSK).
+      start: '2026-01-15T05:00:00Z',
+      end: '2026-01-15T05:30:00Z',
+      guestName: 'Прошлый гость',
+      guestContact: 'past@example.com',
+    }
+    installFetchMock([], {}, [pastBooking, bookingA])
+
+    render(<App />)
+
+    const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items).toHaveLength(1)
+    expect(within(list).getByText('Анна')).toBeInTheDocument()
+    expect(within(list).queryByText('Прошлый гость')).not.toBeInTheDocument()
+  })
+
+  it('hides a booking that becomes past after the list is refreshed', async () => {
+    installFetchMock([], {}, [bookingA, bookingB])
+
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'Список предстоящих встреч' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+
+    // Advance past 10:00–10:30 MSK; the mock still returns both bookings.
+    vi.setSystemTime(new Date('2026-01-15T08:00:00Z'))
+    fireEvent.focus(window)
+
+    expect(await screen.findByText('Борис')).toBeInTheDocument()
+    expect(screen.queryByText('Анна')).not.toBeInTheDocument()
   })
 
   it('shows a new guest booking in the owner list after returning from the guest tab', async () => {
@@ -358,7 +304,14 @@ describe('Guest slot calendar', () => {
     durationMinutes: 30,
   }
 
-  it('shows available slots for the selected meeting type grouped by Moscow day', async () => {
+  async function openGuest(user: ReturnType<typeof userEvent.setup>) {
+    render(<App />)
+    await screen.findAllByText('Звонок с клиентом')
+    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    expect(await screen.findByRole('heading', { name: 'Выберите тип встречи' })).toBeInTheDocument()
+  }
+
+  it('shows the full rolling 14-day window with slots grouped by Moscow day', async () => {
     const user = userEvent.setup()
     const { fetchMock } = installFetchMock([meetingType], {
       'mt-1': [
@@ -370,11 +323,7 @@ describe('Guest slot calendar', () => {
       ],
     })
 
-    render(<App />)
-    await screen.findByText('Звонок с клиентом')
-
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
-    expect(await screen.findByRole('heading', { name: 'Выберите тип встречи' })).toBeInTheDocument()
+    await openGuest(user)
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/slots'))).toBe(false)
 
     await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
@@ -382,41 +331,58 @@ describe('Guest slot calendar', () => {
     expect(await screen.findByText('10:00–10:30')).toBeInTheDocument()
     expect(screen.getByText('10:30–11:00')).toBeInTheDocument()
     expect(screen.getByText('09:00–09:30')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /15 января/ })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /16 января/ })).toBeInTheDocument()
     expect(screen.getByText(/Europe\/Moscow/)).toBeInTheDocument()
+
+    const calendar = screen.getByLabelText('Календарь свободных слотов')
+    const days = Array.from(calendar.querySelectorAll('.slot-day'))
+    expect(days).toHaveLength(14)
+
+    const firstDay = days[0] as HTMLElement
+    expect(within(firstDay).getByRole('heading', { name: /15 января/ })).toBeInTheDocument()
+    expect(within(firstDay).getByRole('button', { name: '10:00–10:30' })).toBeInTheDocument()
+    expect(within(firstDay).getByRole('button', { name: '10:30–11:00' })).toBeInTheDocument()
+
+    const secondDay = days[1] as HTMLElement
+    expect(within(secondDay).getByRole('heading', { name: /16 января/ })).toBeInTheDocument()
+    expect(within(secondDay).getByRole('button', { name: '09:00–09:30' })).toBeInTheDocument()
+
+    const emptyDay = days[2] as HTMLElement
+    expect(within(emptyDay).getByRole('heading', { name: /17 января/ })).toBeInTheDocument()
+    expect(within(emptyDay).getByText('Нет свободных слотов')).toBeInTheDocument()
+    expect(within(emptyDay).queryByRole('button')).not.toBeInTheDocument()
+
+    const lastDay = days[13] as HTMLElement
+    expect(within(lastDay).getByRole('heading', { name: /28 января/ })).toBeInTheDocument()
+    expect(within(lastDay).getByText('Нет свободных слотов')).toBeInTheDocument()
   })
 
-  it('shows an empty state when the selected meeting type has no available slots', async () => {
+  it('shows every day as unavailable when the selected meeting type has no available slots', async () => {
     const user = userEvent.setup()
     installFetchMock([meetingType], { 'mt-1': [] })
 
-    render(<App />)
-    await screen.findByText('Звонок с клиентом')
+    await openGuest(user)
+    await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
 
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
-    await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
-
-    expect(await screen.findByText('Нет свободных слотов')).toBeInTheDocument()
+    const calendar = await screen.findByLabelText('Календарь свободных слотов')
+    expect(calendar.querySelectorAll('.slot-day')).toHaveLength(14)
+    expect(within(calendar).getAllByText('Нет свободных слотов')).toHaveLength(14)
+    expect(within(calendar).queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('shows an API error when slots cannot be loaded', async () => {
+  it('shows a localized API error when slots cannot be loaded', async () => {
     const user = userEvent.setup()
     installFetchMock([meetingType], {
       'mt-1': { status: 404, message: 'meeting type not found' },
     })
 
-    render(<App />)
-    await screen.findByText('Звонок с клиентом')
-
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
-    await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
+    await openGuest(user)
+    await user.click(screen.getByRole('button', { name: 'Звонок с клиентом' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('meeting type not found')
+    expect(alert).toHaveTextContent('Тип встречи не найден')
   })
 
-  const slots: Slot[] = [
+  const slots = [
     // 10:00–10:30 and 10:30–11:00 in Europe/Moscow (UTC+3).
     { start: '2026-01-15T07:00:00Z', end: '2026-01-15T07:30:00Z' },
     { start: '2026-01-15T07:30:00Z', end: '2026-01-15T08:00:00Z' },
@@ -424,9 +390,7 @@ describe('Guest slot calendar', () => {
 
   async function openGuestSlots(user: ReturnType<typeof userEvent.setup>) {
     const mock = installFetchMock([meetingType], { 'mt-1': slots })
-    render(<App />)
-    await screen.findByText('Звонок с клиентом')
-    await user.click(screen.getByRole('button', { name: 'Гость' }))
+    await openGuest(user)
     await user.click(await screen.findByRole('button', { name: 'Звонок с клиентом' }))
     await screen.findByRole('button', { name: '10:00–10:30' })
     return mock
@@ -460,7 +424,7 @@ describe('Guest slot calendar', () => {
     expect(screen.queryByLabelText('Ваше имя')).not.toBeInTheDocument()
   })
 
-  it('shows a validation error and keeps form values when guest data is missing', async () => {
+  it('shows a localized validation error and keeps form values when guest data is missing', async () => {
     const user = userEvent.setup()
     const { bookings } = await openGuestSlots(user)
 
@@ -469,7 +433,7 @@ describe('Guest slot calendar', () => {
     await user.click(screen.getByRole('button', { name: 'Записаться' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('guest name and contact are required')
+    expect(alert).toHaveTextContent('Укажите имя и контакт для связи')
     expect(bookings).toHaveLength(0)
     expect(screen.getByLabelText('Ваше имя')).toHaveValue('Анна')
     expect(screen.getByLabelText('Контакт для связи')).toHaveValue('')
@@ -517,7 +481,7 @@ describe('Guest slot calendar', () => {
     expect(screen.getByText('Пока нет типов встреч')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Владелец' }))
-    expect(screen.getByRole('heading', { name: 'Типы встреч' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Типы встреч' })).toBeInTheDocument()
     expect(screen.getByLabelText('Название')).toBeInTheDocument()
   })
 })

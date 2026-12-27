@@ -1,25 +1,25 @@
 import { expect, test } from '@playwright/test'
+import {
+  backendUrl,
+  createMeetingTypeAsOwner,
+  createMeetingTypeViaApi,
+  openGuestMeetingType,
+  uniqueSuffix,
+} from './helpers'
 
-const backendUrl = 'http://127.0.0.1:18080'
-
-test('guest books a free slot created by owner and sees confirmation', async ({ page, request }) => {
-  const suffix = Date.now()
+test('guest books a free slot created by owner and sees confirmation', async ({
+  page,
+  request,
+}) => {
+  const suffix = uniqueSuffix()
   const title = `Запись на звонок ${suffix}`
 
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Типы встреч' })).toBeVisible()
-  await page.getByLabel('Название').fill(title)
-  await page.getByLabel('Описание').fill('Консультация по проекту')
-  await page.getByLabel('Длительность, минут').fill('45')
-  await page.getByRole('button', { name: 'Создать тип встречи' }).click()
-
-  const ownerList = page.getByRole('list', { name: 'Список типов встреч' })
-  await expect(ownerList.getByText(title)).toBeVisible()
-
-  await page.getByRole('button', { name: 'Гость' }).click()
-  await expect(page.getByRole('heading', { name: 'Выберите тип встречи' })).toBeVisible()
-  await page.getByRole('button', { name: title }).click()
-  await expect(page.getByRole('heading', { name: 'Свободное время' })).toBeVisible()
+  await createMeetingTypeAsOwner(page, {
+    title,
+    description: 'Консультация по проекту',
+    durationMinutes: 45,
+  })
+  await openGuestMeetingType(page, title)
 
   const slots = page.locator('.slot-option')
   await expect(slots.first()).toBeVisible()
@@ -30,6 +30,9 @@ test('guest books a free slot created by owner and sees confirmation', async ({ 
   await firstSlot.click()
   await expect(page.getByRole('heading', { name: 'Запись на звонок' })).toBeVisible()
   await page.getByLabel('Ваше имя').fill('Анна')
+  await page.getByRole('button', { name: 'Записаться' }).click()
+  await expect(page.getByRole('alert')).toContainText('Укажите имя и контакт для связи')
+
   await page.getByLabel('Контакт для связи').fill('anna@example.com')
   await page.getByRole('button', { name: 'Записаться' }).click()
 
@@ -58,18 +61,16 @@ test('guest sees a clear conflict error when the slot was taken concurrently', a
   page,
   request,
 }) => {
-  const suffix = Date.now()
+  const suffix = uniqueSuffix()
   const title = `Конфликт записи ${suffix}`
-  const created = await request.post(`${backendUrl}/api/meeting-types`, {
-    data: { title, description: 'Проверка занятого слота', durationMinutes: 60 },
+  const meetingType = await createMeetingTypeViaApi(request, {
+    title,
+    description: 'Проверка занятого слота',
+    durationMinutes: 60,
   })
-  expect(created.status()).toBe(201)
-  const meetingType = (await created.json()) as { id: string }
 
   await page.goto('/')
-  await page.getByRole('button', { name: 'Гость' }).click()
-  await page.getByRole('button', { name: title }).click()
-  await expect(page.getByRole('heading', { name: 'Свободное время' })).toBeVisible()
+  await openGuestMeetingType(page, title)
 
   const slots = page.locator('.slot-option')
   await expect(slots.last()).toBeVisible()
