@@ -50,7 +50,7 @@
 - **Backend:** goLang
 - **Хранение данных:** в памяти процесса.
 - **Frontend:** TypeScript + React + Vite.
-- **UI: shadcn/ui
+- **UI:** shadcn/ui
 - **Клиентский SDK:** генерируется из OpenAPI через `@hey-api/openapi-ts` 0.99 (плагины `@hey-api/typescript`, `@hey-api/sdk`, fetch-клиент) командой `npx openapi-ts`.
 - **Контракт API:** TypeSpec 1.19 (`@typespec/compiler`, `@typespec/http`, `@typespec/openapi3`).
 - **Спецификация:** OpenAPI 3.0, генерируется из TypeSpec командой `npx tsp compile .`.
