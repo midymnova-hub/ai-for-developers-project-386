@@ -100,6 +100,80 @@ func TestSlotsRespectMeetingTypeDuration(t *testing.T) {
 	}
 }
 
+func TestSlotGridStepEqualsMeetingTypeDuration(t *testing.T) {
+	loc, _ := time.LoadLocation(Timezone)
+	svc, _ := newTestService(t, at(loc, 2026, 1, 15, 9, 0))
+
+	cases := []struct {
+		name        string
+		durationMin int
+		wantStarts  []time.Time
+	}{
+		{
+			name:        "45 minutes",
+			durationMin: 45,
+			wantStarts: []time.Time{
+				at(loc, 2026, 1, 15, 9, 0),
+				at(loc, 2026, 1, 15, 9, 45),
+				at(loc, 2026, 1, 15, 10, 30),
+				at(loc, 2026, 1, 15, 11, 15),
+				at(loc, 2026, 1, 15, 12, 0),
+				at(loc, 2026, 1, 15, 12, 45),
+				at(loc, 2026, 1, 15, 13, 30),
+				at(loc, 2026, 1, 15, 14, 15),
+				at(loc, 2026, 1, 15, 15, 0),
+				at(loc, 2026, 1, 15, 15, 45),
+				at(loc, 2026, 1, 15, 16, 30),
+				at(loc, 2026, 1, 15, 17, 15),
+			},
+		},
+		{
+			name:        "90 minutes",
+			durationMin: 90,
+			wantStarts: []time.Time{
+				at(loc, 2026, 1, 15, 9, 0),
+				at(loc, 2026, 1, 15, 10, 30),
+				at(loc, 2026, 1, 15, 12, 0),
+				at(loc, 2026, 1, 15, 13, 30),
+				at(loc, 2026, 1, 15, 15, 0),
+				at(loc, 2026, 1, 15, 16, 30),
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mt, err := svc.CreateMeetingType(tc.name, "", tc.durationMin)
+			if err != nil {
+				t.Fatalf("create meeting type: %v", err)
+			}
+			slots, err := svc.AvailableSlots(mt.ID)
+			if err != nil {
+				t.Fatalf("available slots: %v", err)
+			}
+
+			var dayStarts []time.Time
+			for _, slot := range slots {
+				if slot.Start.Format("2006-01-02") != "2026-01-15" {
+					continue
+				}
+				dayStarts = append(dayStarts, slot.Start)
+				if got, want := slot.End.Sub(slot.Start), time.Duration(tc.durationMin)*time.Minute; got != want {
+					t.Fatalf("slot %s duration = %s, want %s", slot.Start, got, want)
+				}
+			}
+			if len(dayStarts) != len(tc.wantStarts) {
+				t.Fatalf("day starts = %d, want %d: %v", len(dayStarts), len(tc.wantStarts), dayStarts)
+			}
+			for i, want := range tc.wantStarts {
+				if !dayStarts[i].Equal(want) {
+					t.Fatalf("start[%d] = %s, want %s", i, dayStarts[i], want)
+				}
+			}
+		})
+	}
+}
+
 func TestBookAndOverlapRules(t *testing.T) {
 	loc, _ := time.LoadLocation(Timezone)
 	svc, _ := newTestService(t, at(loc, 2026, 1, 15, 9, 0))
@@ -114,34 +188,28 @@ func TestBookAndOverlapRules(t *testing.T) {
 		t.Fatalf("unexpected booking interval: %s-%s", booking.Start, booking.End)
 	}
 
-	for _, start := range []time.Time{
-		at(loc, 2026, 1, 15, 10, 0),
-		at(loc, 2026, 1, 15, 9, 30),
-		at(loc, 2026, 1, 15, 10, 0),
-	} {
-		if _, err := svc.Book(hour.ID, start, "Борис", "boris@example.com"); !errors.Is(err, ErrSlotUnavailable) {
-			t.Fatalf("overlapping booking at %s: got %v, want ErrSlotUnavailable", start, err)
-		}
+	if _, err := svc.Book(hour.ID, at(loc, 2026, 1, 15, 10, 0), "Борис", "boris@example.com"); !errors.Is(err, ErrSlotUnavailable) {
+		t.Fatalf("overlapping booking: got %v, want ErrSlotUnavailable", err)
 	}
 
-	adjacent, err := svc.Book(hour.ID, at(loc, 2026, 1, 15, 10, 30), "Вера", "vera@example.com")
+	adjacent, err := svc.Book(hour.ID, at(loc, 2026, 1, 15, 9, 0), "Вера", "vera@example.com")
 	if err != nil {
 		t.Fatalf("adjacent booking should be allowed: %v", err)
 	}
-	if !adjacent.Start.Equal(at(loc, 2026, 1, 15, 10, 30)) || !adjacent.End.Equal(at(loc, 2026, 1, 15, 11, 30)) {
+	if !adjacent.Start.Equal(at(loc, 2026, 1, 15, 9, 0)) || !adjacent.End.Equal(at(loc, 2026, 1, 15, 10, 0)) {
 		t.Fatalf("unexpected adjacent booking: %s-%s", adjacent.Start, adjacent.End)
 	}
 
 	thirtySlots, _ := svc.AvailableSlots(thirty.ID)
 	for _, s := range thirtySlots {
-		if !s.Start.Equal(at(loc, 2026, 1, 15, 10, 0)) && !s.Start.Equal(at(loc, 2026, 1, 15, 10, 30)) {
+		if !s.Start.Equal(at(loc, 2026, 1, 15, 9, 0)) && !s.Start.Equal(at(loc, 2026, 1, 15, 9, 30)) && !s.Start.Equal(at(loc, 2026, 1, 15, 10, 0)) {
 			continue
 		}
 		t.Fatalf("occupied slot %s is still available", s.Start)
 	}
 	hourSlots, _ := svc.AvailableSlots(hour.ID)
 	for _, s := range hourSlots {
-		if s.Start.Equal(at(loc, 2026, 1, 15, 10, 0)) || s.Start.Equal(at(loc, 2026, 1, 15, 10, 30)) {
+		if s.Start.Equal(at(loc, 2026, 1, 15, 9, 0)) || s.Start.Equal(at(loc, 2026, 1, 15, 10, 0)) {
 			t.Fatalf("overlapping slot %s is still available", s.Start)
 		}
 	}
