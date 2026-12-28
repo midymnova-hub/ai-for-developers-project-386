@@ -13,7 +13,6 @@ import (
 const (
 	Timezone         = "Europe/Moscow"
 	WindowDays       = 14
-	SlotStep         = 30 * time.Minute
 	WorkdayStartHour = 9
 	WorkdayEndHour   = 18
 )
@@ -206,7 +205,7 @@ func (s *Service) availableSlotsLocked(mt *MeetingType) []Slot {
 		workStart := dayStart.Add(time.Duration(WorkdayStartHour) * time.Hour)
 		workEnd := dayStart.Add(time.Duration(WorkdayEndHour) * time.Hour)
 
-		for start := workStart; !start.Add(duration).After(workEnd); start = start.Add(SlotStep) {
+		for start := workStart; !start.Add(duration).After(workEnd); start = start.Add(duration) {
 			if start.Before(now) {
 				continue
 			}

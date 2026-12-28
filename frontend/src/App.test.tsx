@@ -519,7 +519,7 @@ describe('Home page and routing', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Календарь на 14 дней' })).toBeInTheDocument()
     expect(
-      screen.getByText('Свободные слоты в рабочие часы 09:00–18:00 (МСК) с шагом 30 минут.'),
+      screen.getByText('Свободные слоты в рабочие часы 09:00–18:00 (МСК) с шагом, равным длительности встречи.'),
     ).toBeInTheDocument()
 
     expect(fetchMock).not.toHaveBeenCalled()

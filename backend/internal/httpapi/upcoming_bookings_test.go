@@ -30,7 +30,7 @@ func TestListBookingsReturnsUpcomingBookingsSortedByStart(t *testing.T) {
 	hour := createMeetingTypeViaHTTP(t, handler, `{"title":"Знакомство","durationMinutes":60}`)
 
 	later := doRequest(t, handler, http.MethodPost, "/api/bookings",
-		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T11:30:00Z","guestName":"Вера","guestContact":"vera@example.com"}`)
+		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T11:00:00Z","guestName":"Вера","guestContact":"vera@example.com"}`)
 	if later.Code != http.StatusCreated {
 		t.Fatalf("later booking status = %d, want %d; body = %s", later.Code, http.StatusCreated, later.Body)
 	}
@@ -58,8 +58,8 @@ func TestListBookingsReturnsUpcomingBookingsSortedByStart(t *testing.T) {
 			ID:              got[1].ID,
 			MeetingTypeID:   hour.ID,
 			MeetingTypeName: "Знакомство",
-			Start:           "2026-01-15T11:30:00Z",
-			End:             "2026-01-15T12:30:00Z",
+			Start:           "2026-01-15T11:00:00Z",
+			End:             "2026-01-15T12:00:00Z",
 			GuestName:       "Вера",
 			GuestContact:    "vera@example.com",
 		},

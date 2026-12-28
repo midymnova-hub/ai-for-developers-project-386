@@ -158,32 +158,33 @@ func TestCreateBookingRejectsOverlapWithAnotherMeetingType(t *testing.T) {
 	thirty := createMeetingTypeViaHTTP(t, handler, `{"title":"30 минут","durationMinutes":30}`)
 	hour := createMeetingTypeViaHTTP(t, handler, `{"title":"60 минут","durationMinutes":60}`)
 
+	// Book a 60-minute meeting at 13:00–14:00 MSK (10:00–11:00 UTC).
 	booked := doRequest(t, handler, http.MethodPost, "/api/bookings",
-		`{"meetingTypeId":"`+thirty.ID+`","start":"2026-01-15T10:00:00Z","guestName":"Анна","guestContact":"anna@example.com"}`)
+		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T10:00:00Z","guestName":"Анна","guestContact":"anna@example.com"}`)
 	if booked.Code != http.StatusCreated {
 		t.Fatalf("booking status = %d, want %d; body = %s", booked.Code, http.StatusCreated, booked.Body)
 	}
 
-	// 09:30–10:30 MSK overlaps the booked 10:00–10:30 MSK slot.
-	overlapBefore := doRequest(t, handler, http.MethodPost, "/api/bookings",
-		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T09:30:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
-	assertSingleMessageError(t, overlapBefore, http.StatusConflict)
-
-	// 10:00–11:00 MSK overlaps the same slot at its start.
+	// 13:00–13:30 MSK overlaps the booked 13:00–14:00 MSK slot at its start.
 	sameStart := doRequest(t, handler, http.MethodPost, "/api/bookings",
-		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T10:00:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
+		`{"meetingTypeId":"`+thirty.ID+`","start":"2026-01-15T10:00:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
 	assertSingleMessageError(t, sameStart, http.StatusConflict)
 
-	// 10:30–11:30 MSK starts at the end of 10:00–10:30 MSK, so it is adjacent and allowed.
+	// 13:30–14:00 MSK partially overlaps 13:00–14:00 MSK.
+	partialOverlap := doRequest(t, handler, http.MethodPost, "/api/bookings",
+		`{"meetingTypeId":"`+thirty.ID+`","start":"2026-01-15T10:30:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
+	assertSingleMessageError(t, partialOverlap, http.StatusConflict)
+
+	// 14:00–14:30 MSK starts at the end of 13:00–14:00 MSK, so it is adjacent and allowed.
 	adjacent := doRequest(t, handler, http.MethodPost, "/api/bookings",
-		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T10:30:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
+		`{"meetingTypeId":"`+thirty.ID+`","start":"2026-01-15T11:00:00Z","guestName":"Борис","guestContact":"boris@example.com"}`)
 	if adjacent.Code != http.StatusCreated {
 		t.Fatalf("adjacent booking status = %d, want %d; body = %s", adjacent.Code, http.StatusCreated, adjacent.Body)
 	}
 
-	// After 10:30–11:30 is booked, a 30-minute slot at 10:30 overlaps it.
+	// After 14:00–14:30 is booked, a 60-minute slot at 14:00 overlaps it.
 	overlapAfter := doRequest(t, handler, http.MethodPost, "/api/bookings",
-		`{"meetingTypeId":"`+thirty.ID+`","start":"2026-01-15T10:30:00Z","guestName":"Вера","guestContact":"vera@example.com"}`)
+		`{"meetingTypeId":"`+hour.ID+`","start":"2026-01-15T11:00:00Z","guestName":"Вера","guestContact":"vera@example.com"}`)
 	assertSingleMessageError(t, overlapAfter, http.StatusConflict)
 }
 
